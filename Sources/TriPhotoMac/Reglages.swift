@@ -120,7 +120,7 @@ struct ReglagesConcours: Codable, Equatable {
     var silenceBoitierMinutes = 5
     var retarderSiLightroomOccupe = true
 
-    // 5. Envois
+    // 6. Galerie en ligne, réseau
     var protocoleServeur: Protocole = .smb
     // Galerie du stand (serveur local) : rafraîchie par lots, jamais à chaque photo. Mot de passe : trousseau du Mac.
     var urlGalerieStand = ""             // « https://190.160.40.5 »

@@ -43,7 +43,7 @@ struct PhotoDistance: Codable {
 
 /// Accès à distance depuis un autre Mac ou un PC : une page web en LECTURE SEULE (tableau de bord et revue des
 /// photos), servie par Groom Pix sur le réseau du stand. Aucun réglage, aucune action : on regarde seulement.
-/// Protégée par un code (Réglages › 5. Envois). Les vignettes sont petites (≈ 30 Ko) pour ne pas charger le réseau.
+/// Protégée par un code (Réglages › 6. Galerie en ligne, réseau). Les vignettes sont petites (≈ 30 Ko) pour ne pas charger le réseau.
 final class AccesDistance: @unchecked Sendable {
     private let file = DispatchQueue(label: "tri-photo.acces-distance", qos: .utility)
     private var ecoute: NWListener?
