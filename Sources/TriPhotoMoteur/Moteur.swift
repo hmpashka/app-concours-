@@ -1590,39 +1590,62 @@ public final class Moteur: ObservableObject {
     /// Change le code d'une photo déjà envoyée (tourne sur un ouvrier, priorité basse).
     private func recoder(id: Int64, code: CodePassage, qui: String, config c: ConfigMoteur, travail: URL?) {
         guard var f = file.sync(execute: { journal?.fiche(id: id) }) else { return }
+        // Rien n'a pu être refait : le nouveau code est quand même noté (visible dans la Revue et l'historique),
+        // avec la raison, pour ne pas croire qu'il est appliqué.
+        func noterSeulement(_ raison: String) {
+            f.codeFinal = code.texte
+            if let couple = c.concours?.couple(pour: code) { f.cavalier = couple.cavalier; f.cheval = couple.cheval }
+            f.noter(qui, "\(code.texte) · noté, mais \(raison)")
+            let g = f
+            file.sync { journal?.mettreAJour(g); message = "Recodage de \(g.nom) en \(code.texte) : \(raison)." }
+        }
         guard let original = Moteur.trouverOriginal(f, travail: travail) else {
-            file.sync { message = "Recodage impossible : l'original de \(f.nom) est introuvable." }
+            noterSeulement("original introuvable (ni à sa place, ni dans le dossier de travail de Lightroom) : copie et original pas refaits")
             return
         }
         guard FileManager.default.fileExists(atPath: c.serveur.path) else {
             // serveur débranché : surtout ne pas recréer son dossier en local (il cacherait le vrai au retour)
-            file.sync { message = "Recodage de \(f.nom) impossible : serveur local introuvable (\(c.serveur.path))." }
+            noterSeulement("serveur local introuvable (\(c.serveur.path)) : copie et original pas refaits")
             return
         }
-        do {
-            let ancienne = f.copie
-            f.codeFinal = code.texte
-            if let couple = c.concours?.couple(pour: code) { f.cavalier = couple.cavalier; f.cheval = couple.cheval } else { f.cavalier = ""; f.cheval = "" }
-            let nouvelle = Moteur.dossierCopie(f, code: code, config: c).appendingPathComponent(f.nom)
-            let dossierNeuf = !FileManager.default.fileExists(atPath: nouvelle.deletingLastPathComponent().path)
-            if let infos = TraitementPhoto.infos(original) {
+        // Le code est noté dans le journal quoi qu'il arrive ensuite (essai du 29/11 : on ne doit jamais avoir
+        // l'impression que le changement est perdu). L'ancienne copie n'est retirée qu'une fois la nouvelle faite.
+        let ancienne = f.copie
+        f.codeFinal = code.texte
+        if let couple = c.concours?.couple(pour: code) { f.cavalier = couple.cavalier; f.cheval = couple.cheval } else { f.cavalier = ""; f.cheval = "" }
+        var problemes: [String] = []
+        let nouvelle = Moteur.dossierCopie(f, code: code, config: c).appendingPathComponent(f.nom)
+        let dossierNeuf = !FileManager.default.fileExists(atPath: nouvelle.deletingLastPathComponent().path)
+        if let infos = TraitementPhoto.infos(original) {
+            do {
                 try TraitementPhoto.fabriquerCopie(de: original, vers: nouvelle, cote: c.cote, qualite: c.qualite, cube: c.cube,
                                                    copyright: code.texte, priseEXIF: infos.priseEXIF)
+                if !ancienne.isEmpty, ancienne != nouvelle.path {
+                    try? FileManager.default.removeItem(atPath: ancienne)
+                    galerie?.copieFaite(dans: URL(fileURLWithPath: ancienne).deletingLastPathComponent(), nouveau: false)
+                }
+                galerie?.copieFaite(dans: nouvelle.deletingLastPathComponent(), nouveau: dossierNeuf)
+                f.copie = nouvelle.path
+            } catch {
+                problemes.append("copie du serveur pas refaite (\(error.localizedDescription))")
             }
-            if !ancienne.isEmpty, ancienne != nouvelle.path {
-                try? FileManager.default.removeItem(atPath: ancienne)
-                galerie?.copieFaite(dans: URL(fileURLWithPath: ancienne).deletingLastPathComponent(), nouveau: false)
-            }
-            galerie?.copieFaite(dans: nouvelle.deletingLastPathComponent(), nouveau: dossierNeuf)
-            f.copie = nouvelle.path
+        } else {
+            problemes.append("original illisible, copie du serveur pas refaite")
+        }
+        do {
             try TraitementPhoto.reecrireMetadonnees(original, motsCles: Moteur.motsCles(f, code: code, config: c),
                                                     codeOrigine: f.code, copyright: code.texte)
-            f.chemin = original.path
-            f.noter(qui, "\(code.texte) · appliqué (copie du serveur refaite)")
-            let g = f
-            file.sync { journal?.mettreAJour(g) }
         } catch {
-            file.sync { message = "Recodage de \(f.nom) : \(error.localizedDescription)" }
+            problemes.append("original pas mis à jour (\(error.localizedDescription))")
+        }
+        f.chemin = original.path
+        f.noter(qui, problemes.isEmpty ? "\(code.texte) · appliqué (copie du serveur refaite, original mis à jour)"
+                                       : "\(code.texte) · noté, mais " + problemes.joined(separator: " ; "))
+        let g = f
+        file.sync {
+            journal?.mettreAJour(g)
+            dernierEnLigne = .distantPast             // la galerie en ligne suit tout de suite
+            if !problemes.isEmpty { message = "Recodage de \(g.nom) en \(code.texte) : " + problemes.joined(separator: " ; ") }
         }
     }
 
