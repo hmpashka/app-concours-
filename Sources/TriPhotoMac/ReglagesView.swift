@@ -9,18 +9,19 @@ enum SectionReglages: String, CaseIterable, Identifiable {
     case dossiers = "2. Dossiers"
     case copies = "3. Copies (.cube)"
     case lightroom = "4. Lightroom, tampon"
-    case envois = "5. Envois"
-    case cloture = "6. Clôture"
-    case memoire = "7. Mémoire, remises des prix"
-    case commandes = "8. Commandes de pack photo"
-    case apparence = "9. Apparence, son et notifications"
-    case protection = "10. Licence et antivol"
-    case iphone = "11. Notifications iPhone"
+    case nas = "5. NAS du stand"
+    case envois = "6. Galerie en ligne, réseau"
+    case cloture = "7. Clôture"
+    case memoire = "8. Mémoire, remises des prix"
+    case commandes = "9. Commandes de pack photo"
+    case apparence = "10. Apparence, son et notifications"
+    case protection = "11. Licence et antivol"
+    case iphone = "12. Notifications iPhone"
     case raccourcis = "Raccourcis clavier"
     case modeles = "Modèles de concours"
     var id: String { rawValue }
 
-    static let debut: [SectionReglages] = [.concours, .dossiers, .copies, .lightroom, .envois, .cloture, .memoire, .commandes, .apparence, .protection, .iphone]
+    static let debut: [SectionReglages] = [.concours, .dossiers, .copies, .lightroom, .nas, .envois, .cloture, .memoire, .commandes, .apparence, .protection, .iphone]
     static let preferences: [SectionReglages] = [.raccourcis, .modeles]
 }
 
@@ -87,7 +88,8 @@ struct ReglagesView: View {
         func ok(_ ids: [String]) -> Bool { v.filter { ids.contains($0.id) }.allSatisfy(\.ok) }
         switch s {
         case .concours: return etat.concours != nil
-        case .dossiers: return ok(["Dossier de réception", "Import Lightroom", "Travail Lightroom", "Serveur local"])
+        case .dossiers: return ok(["Dossier de réception", "Import Lightroom", "Travail Lightroom"])
+        case .nas: return ok(["Serveur local"])
         case .copies: return ok(["Fichier .cube"])
         case .lightroom: return ok(["Dossier tampon"])
         default: return nil
@@ -134,6 +136,7 @@ struct ReglagesView: View {
                         carteDossiers.id(SectionReglages.dossiers)
                         carteCopies.id(SectionReglages.copies)
                         carteLightroom.id(SectionReglages.lightroom)
+                        carteNAS.id(SectionReglages.nas)
                         carteEnvois.id(SectionReglages.envois)
                         carteCloture.id(SectionReglages.cloture)
                         carteMemoire.id(SectionReglages.memoire)
@@ -299,15 +302,15 @@ struct ReglagesView: View {
 
     private var carteDossiers: some View {
         Carte(titre: SectionReglages.dossiers.rawValue,
-              sousTitre: "Les sous-dossiers du serveur local prennent le nom des épreuves FFE, nettoyé (sans parenthèses ni tirets).") {
+              sousTitre: "Les dossiers de ce Mac : réception des boîtiers et Lightroom.") {
             ChoixChemin(titre: "Dossier de réception", aide: "Là où les boîtiers déposent les photos.",
                         chemin: $etat.reglages.dossierReception)
             ChoixChemin(titre: "Import Lightroom", aide: "Dossier surveillé par l'import automatique de Lightroom.",
                         chemin: $etat.reglages.dossierImportLightroom)
             ChoixChemin(titre: "Travail Lightroom", aide: "Là où Lightroom range les photos importées.",
                         chemin: $etat.reglages.dossierTravailLightroom)
-            ChoixChemin(titre: "Serveur local", aide: "Partage SMB monté sur le Mac (ex. /Volumes/DATA).",
-                        chemin: $etat.reglages.dossierServeurLocal)
+            Text("Le dossier du NAS du stand se règle dans « 5. NAS du stand ».")
+                .font(.system(size: 11)).foregroundStyle(Theme.texteTresDiscret)
         }
     }
 
@@ -423,17 +426,57 @@ struct ReglagesView: View {
         }
     }
 
-    private var carteEnvois: some View {
-        Carte(titre: SectionReglages.envois.rawValue) {
-            Ligne("Serveur local") {
-                Picker("", selection: $etat.reglages.protocoleServeur) {
-                    ForEach(ReglagesConcours.Protocole.allCases) { Text($0.rawValue).tag($0) }
+    // MARK: - 5. NAS du stand (retours du 29/11 : tout ce qui part vers le NAS au même endroit)
+
+    @State private var testNAS: (ok: Bool, texte: String)?
+
+    private var carteNAS: some View {
+        let chemin = etat.reglages.dossierServeurLocal
+        let branche = !chemin.isEmpty && FileManager.default.fileExists(atPath: chemin)
+        return VStack(alignment: .leading, spacing: 16) {
+            Carte(titre: SectionReglages.nas.rawValue,
+                  sousTitre: "Tout ce qui part vers le disque réseau du stand. Chemin d'une photo, de gauche à droite :") {
+                HStack(spacing: 8) {
+                    EtapeChemin(titre: "Boîtier", detail: "dossier de réception")
+                    Image(systemName: "arrow.right").foregroundStyle(Theme.accent)
+                    EtapeChemin(titre: "NAS du stand", detail: "copie \(etat.reglages.coteServeur) px + .cube\nun dossier par épreuve", fort: true)
+                    Image(systemName: "arrow.right").foregroundStyle(Theme.accent)
+                    EtapeChemin(titre: "Galerie du stand", detail: "relit le NAS\n(écrans de vente)", fort: !etat.reglages.urlGalerieStand.isEmpty)
+                    Text("·").foregroundStyle(Theme.texteTresDiscret)
+                    EtapeChemin(titre: "Original", detail: "→ Lightroom\n(jamais sur le NAS)")
                 }
-                .pickerStyle(.segmented).labelsHidden().frame(width: 160)
-                .disabled(true)
-                .help("SMB pour l'instant ; le FTP viendra plus tard si besoin.")
             }
-            Ligne("Galerie du stand (serveur local)") {
+            Carte(titre: "① Disque du NAS") {
+                HStack {
+                    Voyant(texte: chemin.isEmpty ? "pas choisi" : branche ? "branché" : "introuvable : est-il monté ?", etat: chemin.isEmpty ? nil : branche)
+                    Spacer()
+                }
+                ChoixChemin(titre: "Dossier du NAS sur ce Mac",
+                            aide: "Le partage SMB monté sur le Mac (ex. /Volumes/DATA). Les dossiers des épreuves y sont créés.",
+                            chemin: $etat.reglages.dossierServeurLocal)
+                if !chemin.isEmpty {
+                    let epreuve = etat.concours?.epreuves.first?.nomDossier ?? "07 PRO 3 GP"
+                    Ligne("Exemple de rangement") {
+                        Text("\(URL(fileURLWithPath: chemin).lastPathComponent) › \(epreuve) › DR__7563-49.JPG")
+                            .font(.system(size: 11.5, design: .monospaced)).foregroundStyle(Theme.texteDiscret).lineLimit(1).truncationMode(.middle)
+                    }
+                }
+                Text("Les sous-dossiers prennent le nom des épreuves FFE, nettoyé (sans parenthèses ni tirets). Les photos _00 ou sans code vont dans « À attribuer » de l'épreuve.")
+                    .font(.system(size: 11)).foregroundStyle(Theme.texteTresDiscret)
+                HStack {
+                    Button("Tester le NAS") { testNAS = ReglagesView.testerNAS(chemin) }
+                        .buttonStyle(BoutonStyle(principal: true)).disabled(chemin.isEmpty)
+                    if branche {
+                        Button("Ouvrir") { etat.montrerDansLeFinder(URL(fileURLWithPath: chemin)) }.buttonStyle(BoutonStyle())
+                    }
+                    if let t = testNAS {
+                        Text(t.ok ? "✓ " + t.texte : t.texte).font(.system(size: 11)).foregroundStyle(t.ok ? Theme.ok : Theme.erreur)
+                    }
+                }
+            }
+            Carte(titre: "② Galerie du stand (écrans de vente)",
+                  sousTitre: "Elle relit les dossiers du NAS qui ont reçu des photos. Vide : pas de rafraîchissement.") {
+            Ligne("Adresse") {
                 TextField("https://190.160.40.5 (vide : pas de rafraîchissement)", text: $etat.reglages.urlGalerieStand)
                     .textFieldStyle(.roundedBorder)
             }
@@ -490,7 +533,79 @@ struct ReglagesView: View {
                 Text("Les copies partent au fil de l'eau ; la galerie ne relit que les dossiers qui ont reçu des photos, toutes les X minutes au plus. Pas de requête à chaque photo.")
                     .font(.system(size: 11)).foregroundStyle(Theme.texteTresDiscret)
             }
-            Divider().overlay(Theme.bordure)
+            }
+            Carte(titre: "③ Sauvegarde des originaux sur un 2e disque (option)") {
+                Toggle("Copier chaque original sur un 2e disque", isOn: $etat.reglages.sauvegardeActive)
+                if etat.reglages.sauvegardeActive {
+                    ChoixChemin(titre: "Disque de sauvegarde",
+                                aide: "Chaque original, tel qu'il arrive du boîtier, y est copié sous son nouveau nom, dans un dossier par jour.",
+                                chemin: $etat.reglages.dossierSauvegarde)
+                }
+            }
+            Carte(titre: "④ Test au démarrage") {
+                Toggle("Photo test à chaque « Démarrer la journée »", isOn: $etat.reglages.testAuDemarrage)
+                Text("Une photo test fait tout le trajet (IPTC, copie, NAS, Lightroom) et chaque étape est vérifiée. Rien ne part en ligne.")
+                    .font(.system(size: 11)).foregroundStyle(Theme.texteTresDiscret)
+            }
+        }
+    }
+
+    // MARK: - Import FileZilla (HUGO 29/11)
+
+    @State private var sitesFileZilla: [SiteFileZilla] = []
+    @State private var messageFileZilla = ""
+
+    private func importerFileZilla() {
+        let p = NSOpenPanel()
+        p.title = "Fichier FileZilla (export ou sitemanager.xml)"
+        p.allowedContentTypes = [.xml]
+        p.showsHiddenFiles = true
+        let dossierFZ = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/filezilla", isDirectory: true)
+        if FileManager.default.fileExists(atPath: dossierFZ.path) { p.directoryURL = dossierFZ }
+        guard p.runModal() == .OK, let u = p.url, let d = try? Data(contentsOf: u) else { return }
+        let sites = ImportFileZilla.lire(d)
+        if sites.isEmpty {
+            messageFileZilla = "Aucun site trouvé dans ce fichier."
+        } else if sites.count == 1 {
+            appliquerFileZilla(sites[0])
+        } else {
+            sitesFileZilla = sites
+        }
+    }
+
+    private func appliquerFileZilla(_ site: SiteFileZilla) {
+        etat.reglages.adresseFTPGalerie = site.hote
+        etat.reglages.protocoleGalerie = site.protocole
+        etat.reglages.portGalerie = site.port == site.protocole.portParDefaut ? 0 : site.port
+        etat.reglages.identifiantGalerie = site.identifiant
+        if !site.dossierDistant.isEmpty { etat.reglages.dossierGalerie = site.dossierDistant }
+        if let m = site.motDePasse, !m.isEmpty { etat.motDePasseGalerieEnLigne = m }
+        messageFileZilla = "« \(site.nom) » importé" + (site.motDePasseChiffre
+            ? ". Mot de passe protégé par le mot de passe principal de FileZilla : tape-le ci-dessous."
+            : site.motDePasse == nil ? ". FileZilla n'avait pas gardé le mot de passe : tape-le ci-dessous." : ", mot de passe rangé dans le trousseau.")
+            + " Clique « Tester la connexion »."
+    }
+
+    /// Écrit un petit fichier dans le NAS, le relit et l'efface.
+    static func testerNAS(_ chemin: String) -> (ok: Bool, texte: String) {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: chemin) else { return (false, "Introuvable : le NAS est-il monté (Finder › Aller › Se connecter au serveur) ?") }
+        let f = URL(fileURLWithPath: chemin).appendingPathComponent(".test-groompix-\(UUID().uuidString)")
+        let donnees = Data("Groom Pix".utf8)
+        do {
+            try donnees.write(to: f)
+            let relu = try Data(contentsOf: f)
+            try? fm.removeItem(at: f)
+            guard relu == donnees else { return (false, "Écrit mais pas relu pareil.") }
+            let libre = (try? URL(fileURLWithPath: chemin).resourceValues(forKeys: [.volumeAvailableCapacityKey]))?.volumeAvailableCapacity
+            return (true, "écriture et lecture OK" + (libre.map { " · \(ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file)) libres" } ?? ""))
+        } catch {
+            return (false, "Écriture impossible : \(error.localizedDescription)")
+        }
+    }
+
+    private var carteEnvois: some View {
+        Carte(titre: SectionReglages.envois.rawValue) {
             galerieEnLigne
             Divider().overlay(Theme.bordure)
             RegulateurUniFiView()
@@ -501,13 +616,6 @@ struct ReglagesView: View {
                    isOn: Binding(get: { etat.loupedeckActif }, set: { etat.loupedeckActif = $0 }))
             Text("Le module « Groom Pix » du logiciel Loupedeck lit l'état chaque seconde, sans réseau. Le couper ne change rien au tri.")
                 .font(.system(size: 11)).foregroundStyle(Theme.texteTresDiscret)
-            Divider().overlay(Theme.bordure)
-            Toggle("Sauvegarde des originaux sur un 2e disque (option)", isOn: $etat.reglages.sauvegardeActive)
-            if etat.reglages.sauvegardeActive {
-                ChoixChemin(titre: "Disque de sauvegarde",
-                            aide: "Chaque original, tel qu'il arrive du boîtier, y est copié sous son nouveau nom, dans un dossier par jour.",
-                            chemin: $etat.reglages.dossierSauvegarde)
-            }
         }
     }
 
@@ -594,6 +702,19 @@ struct ReglagesView: View {
     /// La connexion FTP / SFTP (comme dans FileZilla) : pour la galerie en ligne, ou pour envoyer le dossier au bureau.
     @ViewBuilder
     private func connexionGalerie(versDossier: Bool) -> some View {
+        HStack {
+            Button("Importer depuis FileZilla…") { importerFileZilla() }.buttonStyle(BoutonStyle())
+                .help("Choisis le fichier exporté par FileZilla (Fichier › Exporter…) ou son sitemanager.xml : hôte, port, protocole, identifiant, mot de passe et dossier distant sont remplis.")
+            if !messageFileZilla.isEmpty {
+                Text(messageFileZilla).font(.system(size: 11)).foregroundStyle(Theme.texteDiscret).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .confirmationDialog("Quel site de FileZilla ?", isPresented: Binding(get: { !sitesFileZilla.isEmpty }, set: { if !$0 { sitesFileZilla = [] } })) {
+            ForEach(sitesFileZilla) { site in
+                Button("\(site.nomComplet) (\(site.hote))") { appliquerFileZilla(site); sitesFileZilla = [] }
+            }
+            Button("Annuler", role: .cancel) { sitesFileZilla = [] }
+        }
         Ligne("Protocole") {
             Picker("", selection: $etat.reglages.protocoleGalerie) {
                 ForEach(ConfigGalerieEnLigne.Protocole.allCases) { Text($0.rawValue).tag($0) }
@@ -1044,5 +1165,23 @@ struct LigneChrono: View {
                 enTest = false
             }
         }
+    }
+}
+
+/// Une case du petit schéma « où vont les photos » (Réglages › NAS du stand).
+struct EtapeChemin: View {
+    var titre: String
+    var detail: String
+    var fort = false
+
+    var body: some View {
+        VStack(spacing: 3) {
+            Text(titre).font(.system(size: 12.5, weight: .semibold))
+            Text(detail).font(.system(size: 10.5)).foregroundStyle(Theme.texteDiscret).multilineTextAlignment(.center)
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, minHeight: 58)
+        .background(Theme.fond, in: RoundedRectangle(cornerRadius: 7))
+        .overlay(RoundedRectangle(cornerRadius: 7).stroke(fort ? Theme.accent : Theme.bordure, lineWidth: 1))
     }
 }

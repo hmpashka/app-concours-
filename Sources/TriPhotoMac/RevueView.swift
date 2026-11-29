@@ -99,7 +99,11 @@ struct RevueView: View {
         Group {
             if etat.pleinEcran, let f = courante { vuePleinEcran(f) } else { ecranNormal }
         }
-        .onAppear { Clic.surveiller(); charger() }
+        .onAppear {
+            Clic.surveiller()
+            if let t = etat.rechercheRevue { recherche = t; etat.rechercheRevue = nil }
+            charger()
+        }
         .onChange(of: galerie) { g in if !g { choix = [] }; Visite.partagee.signaler("revue.vue") }
         .onChange(of: courante?.id) { id in if let id { etat.revuePhotoId = id }; Visite.partagee.signaler("revue.photo") }
         .onChange(of: epreuve) { _ in charger() }
@@ -112,10 +116,19 @@ struct RevueView: View {
         .onChange(of: recherche) { t in charger(); if !t.isEmpty { Visite.partagee.signaler("revue.recherche") } }
         .onChange(of: etat.momentRevue?.heure) { _ in charger() }
         .onChange(of: etat.photosRevue?.ids) { _ in charger() }
+        .onChange(of: etat.rechercheRevue) { t in if let t { recherche = t; etat.rechercheRevue = nil } }
         // En direct (essai du 26/11) : nouvelles photos, codes changés, photos retirées dans Lightroom… la Revue suit,
         // au plus toutes les 3 s, sans perdre la photo regardée ni le choix fait dans la galerie.
         .onChange(of: moteur.resume.versionJournal) { _ in enDirect() }
         .background(raccourcis)
+        // Même fenêtre « Changer le code » partout (retours du 29/11)
+        .sheet(isPresented: $changerCode) {
+            ChangerCodeView(moteur: moteur, photos: cibles.map { photos[$0] }, source: "Revue", codePropose: nouveauCode) {
+                changerCode = false
+                rechargerApresCode()
+            }
+            .environmentObject(etat)
+        }
         .onReceive(etat.ordresLoupedeck) { recevoirLoupedeck($0) }
         // Sortie du plein écran par le bouton vert ou le menu Présentation : la Revue suit (bandeau remis).
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { _ in
@@ -712,26 +725,16 @@ struct RevueView: View {
                 .buttonStyle(BoutonStyle())
                 .help("Retire la copie du serveur local et de la galerie en ligne, et met l'original à la Corbeille. Dans Lightroom, elle apparaît manquante : clic droit sur le dossier › Synchroniser le dossier.")
         }
-        Button(court ? "Code…" : "Changer le code…") { nouveauCode = f.codeRetenu; changerCode = true }
+        Button(court ? "Code K" : "Changer le code… (K)") { nouveauCode = f.codeRetenu; changerCode = true }
             .buttonStyle(BoutonStyle())
     }
 
-    @ViewBuilder
-    private var changementDeCode: some View {
-        if changerCode {
-            HStack {
-                TextField("#08_14", text: $nouveauCode).textFieldStyle(.roundedBorder).frame(width: 140)
-                    .onSubmit(appliquerCode)
-                if let c = CodePassage.lire(nouveauCode), let g = etat.concours?.couple(pour: c) {
-                    Text("\(g.cavalier) · \(g.cheval)").font(.system(size: 12)).foregroundStyle(Theme.texteDiscret)
-                }
-                Button(cibles.count > 1 ? "Appliquer aux \(cibles.count) photos" : "Appliquer", action: appliquerCode)
-                    .buttonStyle(BoutonStyle(principal: true))
-                    .disabled(CodePassage.lire(nouveauCode) == nil)
-                Button("Annuler") { changerCode = false }.buttonStyle(BoutonStyle())
-                Spacer()
-            }
-        }
+    /// L'ancienne ligne de saisie du code est remplacée par la fenêtre « Changer le code » (ChangerCodeView).
+    private var changementDeCode: some View { EmptyView() }
+
+    /// Après la fenêtre : la Revue relit les photos (le code change dans le journal quelques instants plus tard).
+    private func rechargerApresCode() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { enDirect() }
     }
 
     // MARK: - Galerie
@@ -1113,6 +1116,22 @@ struct RevueView: View {
         if galerie, fiches.count > 1 { choix = Set(fiches.map(\.id)) }
     }
 
+    /// J / ⇧J : première photo du couple suivant / précédent (code différent).
+    private func coupleSuivant(_ sens: Int) {
+        guard photos.indices.contains(index) else { return }
+        let code = photos[index].codeRetenu
+        var i = index
+        while photos.indices.contains(i + sens), photos[i + sens].codeRetenu == code { i += sens }
+        i += sens
+        guard photos.indices.contains(i) else { return }
+        if sens < 0 {                                    // au début du couple précédent
+            let c = photos[i].codeRetenu
+            while photos.indices.contains(i - 1), photos[i - 1].codeRetenu == c { i -= 1 }
+        }
+        index = i
+        if galerie { choix = [] }
+    }
+
     private func avancer(_ pas: Int) {
         guard !photos.isEmpty else { return }
         index = min(max(0, index + pas), photos.count - 1)
@@ -1146,6 +1165,9 @@ struct RevueView: View {
             Button("") { if suppressionPermise, let f = courante, let d = duoSol(f) { supprimerDuo(d) } }
                 .keyboardShortcut(.delete, modifiers: .shift)
             Button("") { annulerSuppression() }.keyboardShortcut("z", modifiers: .command)
+            Button("") { if let f = courante { nouveauCode = f.codeRetenu; changerCode = true } }.keyboardShortcut("k", modifiers: [])
+            Button("") { coupleSuivant(1) }.keyboardShortcut("j", modifiers: [])
+            Button("") { coupleSuivant(-1) }.keyboardShortcut("j", modifiers: .shift)
         }
         .opacity(0)
         .disabled(changerCode || saisieActive)

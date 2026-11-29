@@ -94,11 +94,31 @@ struct MenusTriPhoto: Commands {
             Button("Accueil") { etat.ecran = .accueil }.raccourci(raccourcis[.accueil])
             Button("À valider") { etat.ecran = .aValider }.raccourci(raccourcis[.aValider])
             Button("Revue") { etat.ecran = .revue }.raccourci(raccourcis[.revue])
-            Button("Messages") { etat.ecran = .messages }
+            Button("Messages") { etat.ecran = .messages }.raccourci(raccourcis[.messages])
             Button("Mémoire") { etat.ecran = .memoire }.raccourci(raccourcis[.memoire])
-            Button("Commandes") { etat.ecran = .commandes }
-            Button("Au bureau") { etat.ecran = .auBureau }
+            Button("Commandes") { etat.ecran = .commandes }.raccourci(raccourcis[.commandes])
+            Button("Au bureau") { etat.ecran = .auBureau }.raccourci(raccourcis[.auBureau])
             Button("Réglages") { etat.ecran = .reglages }
+        }
+        CommandMenu("Tri") {
+            Button(etat.moteur.resume.enPause ? "Reprendre les envois" : "Pause des envois") {
+                etat.moteur.mettreEnPause(!etat.moteur.resume.enPause)
+            }
+            .raccourci(raccourcis[.pause])
+            .disabled(!etat.moteur.actif)
+            Button("Rush : tout envoyer, je reprends au calme") { etat.moteur.rushToutEnvoyer() }
+                .raccourci(raccourcis[.rush])
+                .disabled(!etat.moteur.actif)
+            Divider()
+            Button("Historique des changements de code…") { etat.montrerHistoriqueCodes = true }
+                .raccourci(raccourcis[.historiqueCodes])
+            Button("Refaire le test de démarrage") { etat.test.lancer(etat) }
+                .raccourci(raccourcis[.testDemarrage])
+                .disabled(!etat.moteur.actif)
+        }
+        CommandGroup(replacing: .help) {
+            Button("Raccourcis clavier…") { etat.aideRaccourcis = true }
+                .raccourci(raccourcis[.aide])
         }
         CommandGroup(after: .sidebar) {
             Button(etat.panneauGauche ? "Masquer le panneau de gauche" : "Afficher le panneau de gauche") {

@@ -550,6 +550,61 @@ public final class IndexArchives: @unchecked Sendable {
 // MARK: - Lecture légère d'une photo
 
 /// Ce que l'on garde d'une photo : lu au début du fichier seulement.
+// MARK: - Partage de l'index entre Mac (HUGO 29/11/2026, voir PartageIndex.swift)
+
+/// Une photo telle qu'elle part dans la fiche partagée d'un concours.
+struct LigneIndexPartagee: Codable, Sendable {
+    var chemin: String
+    var taille: Int64
+    var modif: Double
+    var prise: Double?
+    var mots: [String]
+    var copyright: String
+    var code: String
+    var vignette: Data?
+}
+
+extension IndexArchives {
+    /// Les photos d'un concours (dossier sous l'année), avec leur vignette si elle existe sur ce Mac.
+    func lignesPartage(archive: String, concours: String) -> [LigneIndexPartagee] {
+        var l: [(Int64, LigneIndexPartagee, Bool)] = []
+        lignes("SELECT id, chemin, taille, modif, prise, mots, copyright, code, vignette FROM photos WHERE archive = ? AND concours = ?",
+               [.t(archive), .t(concours)]) { st in
+            let mots = IndexArchives.texte(st, 5)
+            l.append((sqlite3_column_int64(st, 0),
+                      LigneIndexPartagee(chemin: IndexArchives.texte(st, 1), taille: sqlite3_column_int64(st, 2),
+                                         modif: sqlite3_column_double(st, 3),
+                                         prise: sqlite3_column_type(st, 4) == SQLITE_NULL ? nil : sqlite3_column_double(st, 4),
+                                         mots: mots.isEmpty ? [] : mots.components(separatedBy: "\n"),
+                                         copyright: IndexArchives.texte(st, 6), code: IndexArchives.texte(st, 7), vignette: nil),
+                      sqlite3_column_int(st, 8) != 0))
+        }
+        return l.map { id, ligne, aVignette in
+            var r = ligne
+            if aVignette { r.vignette = try? Data(contentsOf: urlVignette(archive: archive, id: id)) }
+            return r
+        }
+    }
+
+    /// « 1532|12345678901|1732800000 » : change dès qu'une photo du concours est ajoutée, retirée ou modifiée.
+    func signaturePartage(archive: String, concours: String) -> String {
+        var s = ""
+        lignes("SELECT COUNT(*), COALESCE(SUM(taille), 0), COALESCE(MAX(modif), 0) FROM photos WHERE archive = ? AND concours = ?",
+               [.t(archive), .t(concours)]) { st in
+            s = "\(sqlite3_column_int64(st, 0))|\(sqlite3_column_int64(st, 1))|\(Int64(sqlite3_column_double(st, 2)))"
+        }
+        return s
+    }
+
+    func nombrePhotos(archive: String, concours: String) -> Int {
+        var n = 0
+        lignes("SELECT COUNT(*) FROM photos WHERE archive = ? AND concours = ?", [.t(archive), .t(concours)]) {
+            n = Int(sqlite3_column_int64($0, 0))
+        }
+        return n
+    }
+}
+
 public struct LecturePhoto: Sendable {
     public var prise: Date?
     public var motsCles: [String] = []
@@ -669,6 +724,10 @@ public final class IndexeurArchives: @unchecked Sendable {
         public var erreurs = 0
         /// Photos laissées dans iCloud (pas sur ce Mac) : pas lues, pour ne pas tout télécharger.
         public var dansICloud = 0
+        /// Photos reprises des fiches déposées par un autre Mac (pas relues sur le NAS).
+        public var reprises = 0
+        /// Fiches de concours déposées pour les autres Mac à la fin de cette passe.
+        public var fichesDeposees = 0
         public var message = ""
         public init() {}
     }
@@ -681,6 +740,15 @@ public final class IndexeurArchives: @unchecked Sendable {
 
     private let verrou = NSLock()
     private var _dossierCSV: URL?
+    private var _partage: URL?
+    /// Nom de ce Mac, écrit dans les fiches partagées.
+    public var nomDuMac = Host.current().localizedName ?? "Mac"
+
+    /// Dossier partagé entre les Mac (« Index Groom Pix » sur le NAS), nil : pas de partage.
+    public var dossierPartage: URL? {
+        get { verrou.lock(); defer { verrou.unlock() }; return _partage }
+        set { verrou.lock(); _partage = newValue; verrou.unlock() }
+    }
     private var file: [ArchiveAnnee] = []
     private var enMarche = false
     private var _pause = false
@@ -840,6 +908,10 @@ public final class IndexeurArchives: @unchecked Sendable {
                 p.erreurs += 1
                 continue
             }
+            // un concours que ce Mac ne connaît pas encore : la fiche d'un autre Mac évite de relire ses photos
+            if !rel.isEmpty && !rel.contains("/"), let partage = dossierPartage {
+                p.reprises += PartageIndex.reprendre(index, partage: partage, archive: a, concours: rel, passe: passe)
+            }
             let connues = index.connues(archive: a.id, dossier: rel)
             let concoursIci = rel.split(separator: "/").first.map(String.init) ?? ""
             if concoursIci != concoursCSV {
@@ -925,6 +997,10 @@ public final class IndexeurArchives: @unchecked Sendable {
                     try? fm.removeItem(at: index.urlVignette(archive: a.id, id: id))
                 }
                 index.finirPasse(archive: a.id, passe: passe)
+            }
+            // fiches pour les autres Mac (seulement les concours qui ont changé)
+            if let partage = dossierPartage {
+                p.fichesDeposees = PartageIndex.deposer(index, partage: partage, archive: a, nomDuMac: nomDuMac)
             }
         }
         p.etape = .fini

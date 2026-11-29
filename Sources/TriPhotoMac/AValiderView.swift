@@ -206,15 +206,22 @@ struct AValiderView: View {
                         .help("Double-clic : en grand")
                 }
                 VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 8) {
-                        if !s.code.isEmpty {
-                            Text(s.code).font(.system(size: 20, weight: .semibold, design: .monospaced)).foregroundStyle(Theme.texteDiscret)
-                            Image(systemName: "arrow.right").foregroundStyle(Theme.texteTresDiscret)
+                    // Retours du 29/11 : toujours « AVANT → APRÈS » en gros, avec les noms (comme la fenêtre « Changer le code »)
+                    HStack(alignment: .center, spacing: 22) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("AVANT (photographe)").font(.system(size: 10)).foregroundStyle(Theme.texteDiscret)
+                            Text(s.code.isEmpty ? "sans code" : s.code).font(.system(size: 24, weight: .bold, design: .monospaced))
+                                .foregroundStyle(Theme.texteDiscret)
+                            Text(nomDuCode(s.code)).font(.system(size: 12)).foregroundStyle(Theme.texteDiscret)
                         }
-                        Text(s.proposition).font(.system(size: 20, weight: .semibold, design: .monospaced))
-                    }
-                    if let couple {
-                        Text("\(couple.cavalier) · \(couple.cheval)").font(.system(size: 13))
+                        Image(systemName: "arrow.right").font(.system(size: 22, weight: .semibold)).foregroundStyle(Theme.accent)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("APRÈS").font(.system(size: 10)).foregroundStyle(Theme.texteDiscret)
+                            Text(codeSaisi?.texte ?? s.proposition).font(.system(size: 24, weight: .bold, design: .monospaced))
+                                .foregroundStyle(Theme.accent)
+                            Text(codeSaisi.map { nomDuCode($0.texte) } ?? couple.map { "\($0.cavalier) · \($0.cheval)" } ?? "")
+                                .font(.system(size: 12))
+                        }
                     }
                     Text("Indice de confiance : \(s.confiance) %\(s.confiance >= 90 ? " · très sûr" : "")")
                         .font(.system(size: 12)).foregroundStyle(s.confiance >= 90 ? Theme.ok : Theme.attention)
@@ -303,11 +310,11 @@ struct AValiderView: View {
             if c.texte == pc.code {
                 moteur.utiliserPhotoCode(pc, pour: Array(selection))
             } else {
-                moteur.appliquer(code: c.texte, a: Array(selection))
+                moteur.appliquer(code: c.texte, a: Array(selection), qui: "photo de code")
                 moteur.utiliserPhotoCode(pc, pour: [])
             }
         } else {
-            moteur.appliquer(code: c.texte, a: Array(selection))
+            moteur.appliquer(code: c.texte, a: Array(selection), qui: s.genre == .rush ? "rush repris" : "chrono")
         }
         traitee(s)
     }
@@ -318,7 +325,7 @@ struct AValiderView: View {
     private var codeSaisi: CodePassage? {
         let t = saisie.trimmingCharacters(in: .whitespaces)
         if t.isEmpty { return nil }
-        if t.contains("_") || t.contains("#") || t.first?.isNumber == true { return CodePassage.lire(t) }
+        if t.contains("_") || t.contains("#") || t.first?.isNumber == true { return CodePassage.lireSaisie(t) }
         guard let concours = etat.concours else { return nil }
         let epreuvePref = CodePassage.lire(serie?.proposition ?? "")?.epreuve
         let bas = t.lowercased()
@@ -333,6 +340,15 @@ struct AValiderView: View {
         }
         if trouves.count == 1 { return CodePassage(epreuve: trouves[0].0.numero, dossard: trouves[0].1.dossard) }
         return nil
+    }
+
+    /// « DUPONT Léa · KALINE », « inconnu / engagé terrain »…
+    private func nomDuCode(_ texte: String) -> String {
+        guard let c = CodePassage.lire(texte) else { return "photos sans code" }
+        if c.special == .inconnu { return "inconnu / engagé terrain" }
+        if c.special == .remiseDesPrix { return "remise des prix" }
+        guard let g = etat.concours?.couple(pour: c) else { return "pas dans le fichier FFE" }
+        return "\(g.cavalier) · \(g.cheval)"
     }
 
     private var nomPourSaisie: String? {
@@ -545,7 +561,7 @@ struct Liste00View: View {
                 .disabled(selection.isEmpty)
                 .help("Retire la copie du serveur local et de la galerie en ligne, original à la Corbeille. « Annuler la suppression » la remet.")
                 Button("Appliquer à \(selection.count) photo\(selection.count > 1 ? "s" : "")") {
-                    if let c = CodePassage.lire(saisie) { moteur.appliquer(code: c.texte, a: Array(selection)) }
+                    if let c = CodePassage.lireSaisie(saisie) { moteur.appliquer(code: c.texte, a: Array(selection), qui: "fenêtre _00") }
                     selection = []
                 }
                 .buttonStyle(BoutonStyle(principal: true))

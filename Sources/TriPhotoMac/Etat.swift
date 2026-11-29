@@ -76,6 +76,9 @@ final class Etat: ObservableObject {
     @Published var terrainHorsTri: [EngageTerrain] = []
     @Published var messageAttribution = ""
     let serveur = ServeurPiste()
+    /// Photo test du « Démarrer la journée » (retours du 29/11).
+    let test = EtatTest()
+    private var suiviTest: AnyCancellable?
     @Published var messageMemoire = ""
     /// Listings des concours et commandes de pack photo (dossier iCloud partagé entre les Mac).
     let archives: Archives
@@ -99,6 +102,11 @@ final class Etat: ObservableObject {
     @Published var etatAccesDistance = ""
     /// « Voir les photos de ce moment » (incident d'un iPhone) : la revue montre les photos autour de cette heure.
     @Published var momentRevue: (heure: Date, titre: String)?
+    /// Code à chercher dans la Revue (accueil → clic sur un couple).
+    @Published var rechercheRevue: String?
+    /// Aide des raccourcis clavier (touche ?) et historique complet des codes (retours du 29/11).
+    @Published var aideRaccourcis = false
+    @Published var montrerHistoriqueCodes = false
     /// « Revoir » une série validée : la revue montre seulement ces photos (ids), pour les trier.
     @Published var photosRevue: (ids: [Int64], titre: String)?
     /// Les dernières séries validées ou refusées dans « À valider » (les plus récentes d'abord), pour les revoir.
@@ -158,6 +166,8 @@ final class Etat: ObservableObject {
         acces.etat = { [weak self] in self?.etatDistance() }
         reglerAccesDistance()
         brancherLoupedeck()
+        // la photo test change : les écrans qui l'affichent (fenêtre, bandeau de l'accueil) suivent
+        suiviTest = test.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
     }
 
     /// Pistes vues aujourd'hui dans un chrono, telles qu'il les nomme (pour relier les pistes des réglages aux siennes).
@@ -201,6 +211,14 @@ final class Etat: ObservableObject {
     func voirMoment(_ heure: Date, titre: String) {
         photosRevue = nil
         momentRevue = (heure, titre)
+        ecran = .revue
+    }
+
+    /// Ouvre la revue sur un code (clic sur un bâton de l'accueil) : la recherche de la Revue reçoit le code.
+    func voirCode(_ code: String) {
+        momentRevue = nil
+        photosRevue = nil
+        rechercheRevue = code
         ecran = .revue
     }
 
@@ -354,6 +372,7 @@ final class Etat: ObservableObject {
             for (id, cap) in captures where !horseComp.contains(where: { $0.id.uuidString == id }) && cap.ouverte { cap.fermer() }
             erreurDemarrage = nil
             ecran = .accueil
+            if r.testAuDemarrage { test.lancer(self) }
         } catch {
             erreurDemarrage = error.localizedDescription
         }

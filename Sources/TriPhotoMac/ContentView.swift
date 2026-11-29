@@ -30,6 +30,15 @@ struct ContentView: View {
         .background(Theme.fond)
         .foregroundStyle(Theme.texte)
         .frame(minWidth: 980, minHeight: 640)
+        .sheet(isPresented: Binding(get: { etat.test.montrer }, set: { etat.test.montrer = $0 })) {
+            TestDemarrageView(test: etat.test).environmentObject(etat)
+        }
+        .sheet(isPresented: $etat.aideRaccourcis) {
+            AideRaccourcisView { etat.aideRaccourcis = false }.environmentObject(etat)
+        }
+        .sheet(isPresented: $etat.montrerHistoriqueCodes) {
+            HistoriqueCodesFenetre { etat.montrerHistoriqueCodes = false }.environmentObject(etat)
+        }
         .sheet(isPresented: $etat.montrerSynchro) {
             SynchroView(moteur: etat.moteur)
         }

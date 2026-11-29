@@ -60,7 +60,7 @@ struct ClotureView: View {
                         .buttonStyle(BoutonStyle())
                     }
                 } else {
-                    ligne(ok: true, titre: "Galerie en ligne", detail: "Pas réglée (Réglages › 5. Envois) : rien à envoyer.")
+                    ligne(ok: true, titre: "Galerie en ligne", detail: "Pas réglée (Réglages › 6. Galerie en ligne) : rien à envoyer.")
                 }
             }
 

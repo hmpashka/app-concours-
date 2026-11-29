@@ -9,10 +9,16 @@ struct AccueilView: View {
     @EnvironmentObject var etat: Etat
     @ObservedObject var moteur: Moteur
     @State private var comparer: FichePhoto?
+    @State private var epreuveChoisie: String?              // clic sur une ligne : détail à droite
+    @AppStorage("accueilPiste") private var filtrePiste = ""
+    @AppStorage("accueilMasquerFinies") private var masquerFinies = false
 
     private var r: ResumeMoteur { moteur.resume }
 
     var body: some View {
+        VStack(spacing: 0) {
+        bandeau
+        Divider().overlay(Theme.bordure)
         HStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
@@ -34,7 +40,7 @@ struct AccueilView: View {
                     if !r.alertes.isEmpty { alertes }
                     if r.chrono != nil { enPiste }
                     if !r.doublons.isEmpty { doublons }
-                    if !r.photosParCode.isEmpty { courbe }
+                    if !r.epreuves.isEmpty { toutesEpreuves } else if !r.photosParCode.isEmpty { courbe }
                     boitiers
                     recentes
                 }
@@ -46,6 +52,7 @@ struct AccueilView: View {
                 Divider().overlay(Theme.bordure)
                 panneauDroit.frame(width: 300).background(Theme.panneau)
             }
+        }
         }
         .sheet(item: $comparer) { f in ComparerDoublon(doublon: f, moteur: moteur) }
     }
@@ -68,6 +75,13 @@ struct AccueilView: View {
                   detail: r.series.isEmpty ? "Rien en attente" : "\(r.series.count) série\(r.series.count > 1 ? "s" : "")"
                       + (r.enAttenteChrono > 0 ? " · \(r.enAttenteChrono) en attente du chrono" : ""),
                   alerte: !r.series.isEmpty)
+            if !r.epreuves.isEmpty {
+                let sans = r.epreuves.reduce(0) { $0 + $1.sansPhoto(maintenant: maintenantChrono).count }
+                let passes = r.epreuves.reduce(0) { $0 + $1.partis }
+                Tuile(titre: "Couples passés sans photo", valeur: "\(sans)",
+                      detail: sans == 0 ? "Tout le monde a des photos (\(passes) passés)" : "sur \(passes) passés · voir les numéros en rouge",
+                      alerte: sans > 0)
+            }
             if etat.reglages.tamponActif {
                 Tuile(titre: "Dossier tampon", valeur: "\(r.dansTampon)", detail: "en attente du lot pour Lightroom")
             }
@@ -167,6 +181,244 @@ struct AccueilView: View {
         }
     }
 
+    // MARK: - Bandeau : voyants (retours du 29/11)
+
+    /// Heure du chrono si on l'a (les passages sont à l'heure du chrono), sinon celle du Mac.
+    private var maintenantChrono: Double { r.heureChrono > 0 ? r.heureChrono : Date().timeIntervalSince1970 }
+
+    private var bandeau: some View {
+        HStack(spacing: 16) {
+            if moteur.actif {
+                if r.chrono != nil {
+                    Voyant(texte: etat.texteChronos, etat: r.chrono?.ok, aide: r.chrono?.erreur ?? "")
+                }
+                let nas = etat.reglages.dossierServeurLocal
+                Voyant(texte: "NAS du stand", etat: nas.isEmpty ? false : FileManager.default.fileExists(atPath: nas),
+                       aide: nas.isEmpty ? "Pas réglé" : nas)
+                if let g = r.galerie { Voyant(texte: "Galerie du stand", etat: g.ok, aide: g.message) }
+                Voyant(texte: "Lightroom", etat: r.alerteLightroom.isEmpty, aide: r.alerteLightroom.isEmpty ? "Les photos sont bien retrouvées dans le dossier de travail." : r.alerteLightroom)
+                if let g = r.galerieEnLigne { Voyant(texte: "Galerie en ligne", etat: g.ok, aide: g.message) }
+                let n = etat.serveur.connectes.count
+                Voyant(texte: "\(n) iPhone", etat: n > 0 ? true : nil, aide: "App Piste connectées à ce Mac")
+            } else {
+                Text("Tri arrêté").font(.system(size: 12)).foregroundStyle(Theme.texteDiscret)
+            }
+            Spacer()
+            if etat.test.enCours {
+                Button { etat.test.montrer = true } label: {
+                    HStack(spacing: 5) { ProgressView().controlSize(.mini); Text("Test de démarrage…") }
+                }
+                .buttonStyle(BoutonPlat()).font(.system(size: 12)).foregroundStyle(Theme.texteDiscret)
+            } else if let f = etat.test.fini {
+                Button { etat.test.montrer = true } label: {
+                    Text(etat.test.toutVert ? "Test de démarrage ✓ \(f.formatted(date: .omitted, time: .shortened))"
+                                            : "Test de démarrage : \(etat.test.problemes.count) problème\(etat.test.problemes.count > 1 ? "s" : "")")
+                }
+                .buttonStyle(BoutonPlat()).font(.system(size: 12))
+                .foregroundStyle(etat.test.toutVert ? Theme.texteDiscret : Theme.erreur)
+            } else if moteur.actif {
+                Button("Faire le test de démarrage") { etat.test.lancer(etat) }.buttonStyle(BoutonStyle())
+            }
+            Button { etat.aideRaccourcis = true } label: { Text("? raccourcis") }
+                .buttonStyle(BoutonPlat()).font(.system(size: 12)).foregroundStyle(Theme.texteDiscret)
+        }
+        .padding(.horizontal, 24).padding(.vertical, 7)
+        .background(Theme.panneau)
+    }
+
+    // MARK: - Toutes les épreuves (retours du 29/11)
+
+    private var pistesVues: [String] {
+        Array(Set(r.epreuves.map(\.piste).filter { !$0.isEmpty })).sorted()
+    }
+
+    private var epreuvesAffichees: [LigneEpreuve] {
+        r.epreuves.filter { e in
+            (filtrePiste.isEmpty || e.piste == filtrePiste) && !(masquerFinies && e.statut == .terminee)
+        }
+    }
+
+    private var toutesEpreuves: some View {
+        Carte(titre: "Toutes les épreuves",
+              sousTitre: "Barre = avancement d'après le chrono. Un bâton par couple, dans l'ordre de passage : rouge = passé sans photo, orange = peu de photos, pointillés = pas encore passé. Survol : le code et les noms.") {
+            HStack(spacing: 6) {
+                Button("Toutes") { filtrePiste = "" }.buttonStyle(BoutonStyle(principal: filtrePiste.isEmpty))
+                ForEach(pistesVues, id: \.self) { p in
+                    Button(p) { filtrePiste = p }.buttonStyle(BoutonStyle(principal: filtrePiste == p))
+                }
+                Spacer()
+                Toggle("Masquer les finies", isOn: $masquerFinies).toggleStyle(.checkbox).font(.system(size: 12))
+            }
+            ForEach(epreuvesAffichees) { e in ligneEpreuve(e) }
+        }
+    }
+
+    private func ligneEpreuve(_ e: LigneEpreuve) -> some View {
+        let sans = e.sansPhoto(maintenant: maintenantChrono)
+        let peu = Set(e.peuDePhotos.map(\.dossard))
+        let rouges = Set(sans.map(\.dossard))
+        let plusHaut = max(1, e.couples.map(\.photos).max() ?? 1)
+        return HStack(alignment: .center, spacing: 14) {
+            VStack(alignment: .leading, spacing: 2) {
+                (Text(CodePassage.deuxChiffres(e.numero)).foregroundColor(Theme.accent) + Text(" " + (e.nom.isEmpty ? "Épreuve" : e.nom)))
+                    .font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                Text([e.piste, e.heure, "\(e.engages) engagés"].filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(.system(size: 11)).foregroundStyle(Theme.texteDiscret).lineLimit(1)
+            }
+            .frame(width: 210, alignment: .leading)
+            VStack(alignment: .leading, spacing: 4) {
+                ProgressView(value: Double(min(e.partis, e.engages)), total: Double(max(1, e.engages)))
+                    .tint(e.statut == .enCours ? Theme.accent : Theme.texteTresDiscret)
+                HStack(spacing: 6) {
+                    Text("\(e.partis)/\(e.engages) passés").font(.system(size: 11)).foregroundStyle(Theme.texteDiscret)
+                    switch e.statut {
+                    case .terminee: Pastille(texte: "terminée", genre: .neutre)
+                    case .enCours:
+                        Pastille(texte: e.finEstimee.map { "en cours · fin vers \(heure($0))" } ?? "en cours", genre: .ok)
+                    case .aVenir: Pastille(texte: e.heure.isEmpty ? "à venir" : "à \(e.heure)", genre: .neutre)
+                    }
+                }
+            }
+            .frame(width: 220, alignment: .leading)
+            // un bâton par couple
+            HStack(alignment: .bottom, spacing: 2) {
+                ForEach(e.couples) { c in
+                    let couleur: Color = !c.passe ? .clear : rouges.contains(c.dossard) ? Theme.erreur
+                        : peu.contains(c.dossard) ? Theme.orange : Theme.accent
+                    Group {
+                        if !c.passe {
+                            RoundedRectangle(cornerRadius: 1).strokeBorder(Theme.texteTresDiscret, style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
+                                .frame(height: 30)
+                        } else if c.photos == 0 {
+                            RoundedRectangle(cornerRadius: 1).fill(rouges.contains(c.dossard) ? Theme.erreur : Theme.texteTresDiscret).frame(height: 30)
+                        } else {
+                            RoundedRectangle(cornerRadius: 1).fill(couleur)
+                                .frame(height: max(3, CGFloat(c.photos) / CGFloat(plusHaut) * 32))
+                        }
+                    }
+                    .frame(minWidth: 2, maxWidth: 9)
+                    .help(bulle(c, epreuve: e))
+                    .onTapGesture { voirCouple(c, epreuve: e) }
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 34, maxHeight: 34, alignment: .bottomLeading)
+            VStack(alignment: .trailing, spacing: 0) {
+                Text(e.photos == 0 ? "—" : "\(e.photos)").font(.system(size: 14, weight: .semibold))
+                Text("photos").font(.system(size: 11)).foregroundStyle(Theme.texteDiscret)
+            }
+            .frame(width: 60, alignment: .trailing)
+            HStack(spacing: 4) {
+                if sans.isEmpty {
+                    if e.partis > 0 { Text("✓ tous ont des photos").font(.system(size: 11)).foregroundStyle(Theme.ok) }
+                } else {
+                    ForEach(sans.prefix(4)) { c in
+                        Text("n° \(CodePassage.deuxChiffres(c.dossard))").font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Theme.erreur)
+                            .padding(.horizontal, 6).padding(.vertical, 1)
+                            .background(Theme.erreur.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
+                            .help(bulle(c, epreuve: e))
+                            .onTapGesture { voirCouple(c, epreuve: e) }
+                    }
+                    if sans.count > 4 { Text("+\(sans.count - 4)").font(.system(size: 11)).foregroundStyle(Theme.erreur) }
+                }
+            }
+            .frame(width: 180, alignment: .leading)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .background(Theme.panneau, in: RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(epreuveChoisie == e.id ? Theme.accent : Color.clear, lineWidth: 2))
+        .contentShape(Rectangle())
+        .onTapGesture { epreuveChoisie = epreuveChoisie == e.id ? nil : e.id }
+    }
+
+    /// Texte de la bulle au survol d'un bâton : « #07_61 · DUPONT Léa · KALINE — 0 photo · passé à 13:42 ».
+    private func bulle(_ c: CoupleTableau, epreuve e: LigneEpreuve) -> String {
+        var l = [c.code(epreuve: e.numero), c.cavalier, c.cheval].filter { !$0.isEmpty }.joined(separator: " · ")
+        l += "\n" + (c.photos == 0 ? "aucune photo" : "\(c.photos) photo\(c.photos > 1 ? "s" : "")")
+        if let p = c.passeA, p > 0 { l += " · passé à \(heure(p))" } else if !c.passe { l += " · pas encore passé" }
+        if e.sansPhoto(maintenant: maintenantChrono).contains(c) { l += "\nPassé sans photo : clic pour chercher ses photos" }
+        else if c.passe { l += "\nClic : voir ses photos dans la Revue" }
+        return l
+    }
+
+    private func heure(_ t: Double) -> String {
+        // les passages sont à l'heure du chrono : ramenés à l'heure du Mac pour l'affichage
+        let decalage = r.heureChrono > 0 ? r.heureChrono - Date().timeIntervalSince1970 : 0
+        return Date(timeIntervalSince1970: t - decalage).formatted(date: .omitted, time: .shortened)
+    }
+
+    /// Clic sur un couple : ses photos dans la Revue ; sans photo, les photos prises pendant son tour (±2 min).
+    private func voirCouple(_ c: CoupleTableau, epreuve e: LigneEpreuve) {
+        let code = c.code(epreuve: e.numero)
+        if c.photos == 0, let p = c.passeA, p > 0 {
+            let decalage = r.heureChrono > 0 ? r.heureChrono - Date().timeIntervalSince1970 : 0
+            etat.voirMoment(Date(timeIntervalSince1970: p - decalage), titre: "Photos pendant le tour de \(code) \(c.cavalier) (aucune photo à son code)")
+        } else {
+            etat.voirCode(code)
+        }
+    }
+
+    // MARK: - Panneau de droite : l'épreuve choisie
+
+    @ViewBuilder
+    private var detailEpreuve: some View {
+        if let id = epreuveChoisie, let e = r.epreuves.first(where: { $0.id == id }) {
+            let sans = e.sansPhoto(maintenant: maintenantChrono)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Épreuve \(CodePassage.deuxChiffres(e.numero))\(e.nom.isEmpty ? "" : " · " + e.nom)")
+                        .font(.system(size: 14, weight: .semibold)).lineLimit(2)
+                    Spacer()
+                    Button { epreuveChoisie = nil } label: { Image(systemName: "xmark") }.buttonStyle(BoutonPlat())
+                }
+                Text([e.piste, "\(e.partis)/\(e.engages) passés",
+                      e.secondesParCouple.map { "\(Int($0 / 60)) min \(Int($0) % 60) par couple" } ?? ""]
+                        .filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(.system(size: 12)).foregroundStyle(Theme.texteDiscret)
+                Text("Passés sans photo").font(.system(size: 13, weight: .semibold)).padding(.top, 4)
+                if sans.isEmpty {
+                    Text("Aucun.").font(.system(size: 12)).foregroundStyle(Theme.texteDiscret)
+                }
+                ForEach(sans) { c in
+                    Button { voirCouple(c, epreuve: e) } label: {
+                        HStack {
+                            Text("n° \(CodePassage.deuxChiffres(c.dossard))").foregroundStyle(Theme.erreur)
+                            Text("\(c.cavalier) · \(c.cheval)").lineLimit(1)
+                            Spacer()
+                            if let p = c.passeA, p > 0 { Text(heure(p)).foregroundStyle(Theme.texteDiscret) }
+                        }
+                        .font(.system(size: 12))
+                    }
+                    .buttonStyle(BoutonPlat())
+                    .help("Chercher ses photos : celles prises pendant son tour")
+                }
+                let peu = e.peuDePhotos
+                if !peu.isEmpty {
+                    Text("Peu de photos").font(.system(size: 13, weight: .semibold)).padding(.top, 4)
+                    ForEach(peu) { c in
+                        Button { voirCouple(c, epreuve: e) } label: {
+                            HStack {
+                                Text("n° \(CodePassage.deuxChiffres(c.dossard))").foregroundStyle(Theme.orange)
+                                Text("\(c.photos) photo\(c.photos > 1 ? "s" : "") · moyenne \(e.medianePhotos)").lineLimit(1)
+                            }
+                            .font(.system(size: 12))
+                        }
+                        .buttonStyle(BoutonPlat())
+                    }
+                }
+                let prochains = e.couples.filter { !$0.passe }.prefix(3)
+                if !prochains.isEmpty && e.statut != .terminee {
+                    Text("Prochains").font(.system(size: 13, weight: .semibold)).padding(.top, 4)
+                    ForEach(Array(prochains)) { c in
+                        Text("n° \(CodePassage.deuxChiffres(c.dossard)) \(c.cavalier) · \(c.cheval)")
+                            .font(.system(size: 11)).foregroundStyle(Theme.texteDiscret).lineLimit(1)
+                    }
+                }
+            }
+            Divider().overlay(Theme.bordure)
+        }
+    }
+
     // MARK: - Doublons
 
     private var doublons: some View {
@@ -243,7 +495,26 @@ struct AccueilView: View {
     // MARK: - Panneau de droite
 
     private var panneauDroit: some View {
+        ScrollView {
         VStack(alignment: .leading, spacing: 14) {
+            detailEpreuve
+            if !r.historiqueCodes.isEmpty {
+                Text("Derniers changements de code").font(.system(size: 14, weight: .semibold))
+                ForEach(r.historiqueCodes.prefix(5)) { c in
+                    HStack(spacing: 6) {
+                        Text(c.heure.formatted(date: .omitted, time: .shortened)).foregroundStyle(Theme.texteDiscret)
+                        Text("\(c.ids.count) ph.")
+                        Text(c.apres).foregroundStyle(Theme.accent)
+                        Spacer()
+                        HistoriqueCodesView.etatTexte(c)
+                    }
+                    .font(.system(size: 11.5))
+                    .help("\(c.avant) → \(c.apres) · \(c.par)")
+                }
+                Button("Historique complet…") { etat.montrerHistoriqueCodes = true }.buttonStyle(BoutonPlat())
+                    .font(.system(size: 11.5)).foregroundStyle(Theme.accent)
+                Divider().overlay(Theme.bordure)
+            }
             Text("Régulateur").font(.system(size: 14, weight: .semibold))
             VStack(alignment: .leading, spacing: 4) {
                 Text("Lightroom : \(Int((r.chargeLightroom * 100).rounded())) % du Mac").font(.system(size: 13))
@@ -283,6 +554,7 @@ struct AccueilView: View {
             }
         }
         .padding(16)
+        }
     }
 
     // MARK: - Outils
@@ -329,5 +601,20 @@ struct Tuile: View {
         .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
         .background(Theme.carte, in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(alerte ? Theme.attention.opacity(0.5) : Theme.bordure, lineWidth: 1))
+    }
+}
+
+/// Petit voyant du bandeau de l'accueil : vert = marche, rouge = problème, gris = on ne sait pas encore.
+struct Voyant: View {
+    var texte: String
+    var etat: Bool?
+    var aide = ""
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Circle().fill(etat == true ? Theme.ok : etat == false ? Theme.erreur : Theme.texteTresDiscret).frame(width: 8, height: 8)
+            Text(texte).font(.system(size: 12)).lineLimit(1)
+        }
+        .help(aide)
     }
 }

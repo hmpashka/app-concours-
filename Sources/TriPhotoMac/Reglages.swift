@@ -154,6 +154,8 @@ struct ReglagesConcours: Codable, Equatable {
     var portAccesDistance = 8090
     var codeAccesDistance = String(Int.random(in: 100_000...999_999))
     var sauvegardeActive = false
+    /// Photo test à chaque « Démarrer la journée » (retours du 29/11).
+    var testAuDemarrage = true
     var dossierSauvegarde = ""
 
     // 6. Clôture
@@ -252,6 +254,7 @@ struct ReglagesConcours: Codable, Equatable {
         portAccesDistance = lire(.portAccesDistance, portAccesDistance)
         codeAccesDistance = lire(.codeAccesDistance, codeAccesDistance)
         sauvegardeActive = lire(.sauvegardeActive, sauvegardeActive)
+        testAuDemarrage = lire(.testAuDemarrage, testAuDemarrage)
         dossierSauvegarde = lire(.dossierSauvegarde, dossierSauvegarde)
         dossierClotures = lire(.dossierClotures, dossierClotures)
         dossierMemoire = lire(.dossierMemoire, dossierMemoire)

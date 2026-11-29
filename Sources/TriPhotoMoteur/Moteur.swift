@@ -121,6 +121,12 @@ public struct ResumeMoteur {
     public var photosParCode: [CodeCompte] = []
     public var epreuveCourbe = ""
     public var alertes: [String] = []
+    /// Accueil « Toutes les épreuves » (retours du 29/11) : une ligne par épreuve du jour.
+    public var epreuves: [LigneEpreuve] = []
+    /// Photos jamais retrouvées dans le dossier de travail Lightroom (vide : tout va bien) — voyant de l'accueil.
+    public var alerteLightroom = ""
+    /// Changements de code du jour, le plus récent d'abord (60 au plus).
+    public var historiqueCodes: [ChangementCode] = []
 
     // Étape 3 : app Piste
     /// Ce qui se passe sur chaque piste, par nom de piste du chrono (« source »).
@@ -230,6 +236,7 @@ public final class Moteur: ObservableObject {
     private var debutJournee = Calendar.current.startOfDay(for: Date())
     private var message = ""
     private var alerteSauvegarde = ""
+    private var historique: HistoriqueCodes?               // changements de code du jour (retours du 29/11)
     private var alerteLightroom = ""                     // photos jamais retrouvées dans le dossier de travail (29/11)
     private var derniereVerifLightroom = Date.distantPast
     private var pause = false
@@ -300,6 +307,7 @@ public final class Moteur: ObservableObject {
             self.config = c
             self.journal = j
             self.debutJournee = Calendar.current.startOfDay(for: Date())
+            self.historique = HistoriqueCodes(dossier: c.journal.deletingLastPathComponent(), jour: Moteur.jourISO(Date()))
             self.message = ""
             self.chrono = c.chrono.map { Chrono(config: $0) }
             self.suivi = c.travailLightroom.map { SuiviLightroom(dossier: $0) }
@@ -369,6 +377,7 @@ public final class Moteur: ObservableObject {
         galerieEnLigne?.arreter()
         file.sync {
             journal = nil
+            historique = nil
             enLigne = nil
             galerie = nil
             suivi = nil
@@ -1036,9 +1045,25 @@ public final class Moteur: ObservableObject {
         }
         if !alerteSauvegarde.isEmpty { r.alertes.append(alerteSauvegarde) }
         if !alerteLightroom.isEmpty { r.alertes.append(alerteLightroom) }
+        r.alerteLightroom = alerteLightroom
+        r.historiqueCodes = Array((historique?.liste ?? []).suffix(60).reversed())
+        if let ch = chrono {
+            let t = maintenant.timeIntervalSince1970 + ch.ecart
+            r.epreuves = TableauEpreuves.calculer(concours: config?.concours, passages: ch.passages, compteParCode: r.compteParCode,
+                                                  suivis: Array(r.suivis.values), jour: Moteur.jourISO(maintenant), maintenant: t)
+        } else {
+            r.epreuves = TableauEpreuves.calculer(concours: config?.concours, passages: [], compteParCode: r.compteParCode,
+                                                  suivis: [], jour: Moteur.jourISO(maintenant), maintenant: maintenant.timeIntervalSince1970)
+        }
         if let g = r.galerie, g.ok == false { r.alertes.append(g.message) }
         if let g = r.galerieEnLigne, g.ok == false { r.alertes.append(g.message) }
         DispatchQueue.main.async { self.resume = r }
+    }
+
+    /// « 2026-11-29 » (dates des épreuves FFE).
+    static func jourISO(_ d: Date) -> String {
+        let c = Calendar.current.dateComponents([.year, .month, .day], from: d)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
 
     // MARK: - Pistes (app Piste sur les iPhone)
@@ -1313,8 +1338,26 @@ public final class Moteur: ObservableObject {
         file.async { [weak self] in self?.appliquerSurFile(code: code, ids: ids, qui: qui, essai: 0) }
     }
 
+    /// Annule un changement de l'historique : chaque photo reprend son code d'avant (une photo qui n'avait pas de
+    /// code reprend _00). Rien n'est effacé : c'est un nouveau changement, noté lui aussi.
+    public func annuler(_ changement: ChangementCode) {
+        var parCode: [String: [Int64]] = [:]
+        for id in changement.ids {
+            let avant = changement.avantParPhoto[String(id)] ?? ""
+            let code = CodePassage.lire(avant)?.texte
+                ?? CodePassage.lire(changement.apres).map { CodePassage(epreuve: $0.epreuve, dossard: "00").texte } ?? ""
+            if !code.isEmpty { parCode[code, default: []].append(id) }
+        }
+        for (code, ids) in parCode { appliquer(code: code, a: ids, qui: "annulation") }
+    }
+
     private func appliquerSurFile(code: CodePassage, ids: [Int64], qui: String, essai: Int) {
         guard let c = config, let j = journal else { return }
+        if essai == 0 {
+            let fiches = ids.compactMap { j.fiche(id: $0) }
+            historique?.noter(ids: fiches.map(\.id), avant: fiches.map { CodePassage.lire($0.codeRetenu)?.texte ?? "" },
+                              apres: code.texte, par: qui)
+        }
         var plusTard: [Int64] = []
         for id in ids {
             guard var f = j.fiche(id: id) else { continue }
@@ -1328,6 +1371,7 @@ public final class Moteur: ObservableObject {
                 if f.etat == .aValider { remettreEnReception(&f, config: c) }
                 f.etat = .recue
                 j.mettreAJour(f)
+                historique?.resultat(id: f.id, apres: code.texte, probleme: "")    // part au tri avec le bon code
                 reessayerApres[f.chemin] = nil
             case .copiee, .tampon, .envoyee:
                 let id = f.id
@@ -1605,7 +1649,10 @@ public final class Moteur: ObservableObject {
             if let couple = c.concours?.couple(pour: code) { f.cavalier = couple.cavalier; f.cheval = couple.cheval }
             f.noter(qui, "\(code.texte) · noté, mais \(raison)")
             let g = f
-            file.sync { journal?.mettreAJour(g); message = "Recodage de \(g.nom) en \(code.texte) : \(raison)." }
+            file.sync {
+                journal?.mettreAJour(g); message = "Recodage de \(g.nom) en \(code.texte) : \(raison)."
+                historique?.resultat(id: g.id, apres: code.texte, probleme: raison)
+            }
         }
         guard let original = Moteur.trouverOriginal(f, travail: travail) else {
             // Essai du 29/11 : Lightroom avait rangé les originaux hors du « dossier de travail » réglé, et tous les
@@ -1679,6 +1726,7 @@ public final class Moteur: ObservableObject {
         file.sync {
             journal?.mettreAJour(g)
             dernierEnLigne = .distantPast             // la galerie en ligne suit tout de suite
+            historique?.resultat(id: g.id, apres: code.texte, probleme: problemes.joined(separator: " ; "))
             if !problemes.isEmpty { message = "Recodage de \(g.nom) en \(code.texte) : " + problemes.joined(separator: " ; ") }
         }
     }
@@ -1711,6 +1759,7 @@ public final class Moteur: ObservableObject {
             // code changé dans Lightroom : copie refaite dans le bon dossier, mots-clés mis à jour
             let id = f.id
             let travail = c.travailLightroom
+            historique?.noter(ids: [id], avant: [CodePassage.lire(f.codeRetenu)?.texte ?? ""], apres: nouveau.texte, par: "Lightroom")
             ouvriers.addOperation { [weak self] in self?.recoder(id: id, code: nouveau, qui: "Lightroom", config: c, travail: travail) }
         }
         if constat.disparues.count > 20 {

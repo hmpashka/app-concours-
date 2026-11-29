@@ -108,12 +108,45 @@ struct AuBureauView: View {
                 .buttonStyle(BoutonStyle())
                 .help(bureau.pauseMain ? "Reprendre l'indexation" : "Mettre l'indexation en pause")
             }
-            if bureau.pauseAuto {
-                Text("Indexation en pause : un concours est en cours sur ce Mac.")
-                    .font(.system(size: 11)).foregroundStyle(Theme.attention).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 10) {
+                if bureau.pauseAuto {
+                    Text("Indexation en pause : un concours est en cours sur ce Mac.")
+                        .font(.system(size: 11)).foregroundStyle(Theme.attention).fixedSize(horizontal: false, vertical: true)
+                }
+                partage
             }
         }
         .padding(14)
+    }
+
+    // MARK: - Partage entre les Mac (HUGO 29/11)
+
+    @ViewBuilder
+    private var partage: some View {
+        Text("PARTAGE ENTRE LES MAC").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.accent).padding(.top, 4)
+        if let d = bureau.dossierPartage {
+            Text("Les concours lus ici sont déposés dans « \((d.path as NSString).abbreviatingWithTildeInPath) » : les autres Mac les reprennent sans relire les photos.")
+                .font(.system(size: 11)).foregroundStyle(Theme.texteDiscret).fixedSize(horizontal: false, vertical: true)
+        } else {
+            Text(bureau.reglagePartage == "-" ? "Pas de partage : chaque Mac lit le disque de son côté."
+                                              : "Ajoute une année : le dossier partagé se met à côté.")
+                .font(.system(size: 11)).foregroundStyle(Theme.texteDiscret).fixedSize(horizontal: false, vertical: true)
+        }
+        HStack(spacing: 6) {
+            Button("Choisir le dossier…") { bureau.choisirDossierPartage() }.buttonStyle(BoutonStyle())
+            if bureau.reglagePartage == "-" {
+                Button("Partager") { bureau.changerPartage("") }.buttonStyle(BoutonStyle())
+            } else {
+                Button("Ne pas partager") { bureau.changerPartage("-") }.buttonStyle(BoutonStyle())
+            }
+        }
+        ForEach(bureau.anneesProposees, id: \.self) { u in
+            Button { bureau.ajouterAnnee(u) } label: {
+                Label("Ajouter « \(u.lastPathComponent) » (déjà lue par un autre Mac)", systemImage: "plus.circle")
+                    .font(.system(size: 11.5)).foregroundStyle(Theme.accent)
+            }
+            .buttonStyle(BoutonPlat())
+        }
     }
 
     // MARK: - Recherche

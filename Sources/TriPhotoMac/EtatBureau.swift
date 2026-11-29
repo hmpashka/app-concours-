@@ -34,6 +34,11 @@ final class EtatBureau: ObservableObject {
     @Published private(set) var pauseAuto = false
     /// Dossier des fichiers CSV d'attribution (cavalier et cheval de chaque code), vide : aucun.
     @Published private(set) var dossierCSV = UserDefaults.standard.string(forKey: "bureauDossierCSV") ?? ""
+    /// Partage de l'index entre les Mac (HUGO 29/11) : « » = automatique (« Index Groom Pix » à côté du dossier de
+    /// la 1re année), « - » = pas de partage, sinon le dossier choisi.
+    @Published private(set) var reglagePartage = UserDefaults.standard.string(forKey: "bureauPartage") ?? ""
+    /// Années déjà lues par un autre Mac et pas encore ajoutées sur celui-ci.
+    @Published private(set) var anneesProposees: [URL] = []
 
     let index: IndexArchives?
     let indexeur: IndexeurArchives?
@@ -55,6 +60,7 @@ final class EtatBureau: ObservableObject {
         envoi = EtatEnvoiNAS()
         if !dossierCSV.isEmpty { indexeur?.dossierCSV = URL(fileURLWithPath: dossierCSV, isDirectory: true) }
         archives = Stockage.lire([ArchiveAnnee].self, nom: "au-bureau.json") ?? []
+        indexeur?.dossierPartage = dossierPartage
         indexeur?.surProgression = { [weak self] id, p in
             Task { @MainActor [weak self] in self?.recu(id, p) }
         }
@@ -81,6 +87,62 @@ final class EtatBureau: ObservableObject {
 
     func archive(_ id: String) -> ArchiveAnnee? { archives.first { $0.id == id } }
 
+    // MARK: - Partage entre les Mac (HUGO 29/11)
+
+    /// Le dossier partagé en vrai, nil : pas de partage (ou pas encore d'année pour le placer).
+    var dossierPartage: URL? {
+        if reglagePartage == "-" { return nil }
+        if !reglagePartage.isEmpty { return URL(fileURLWithPath: reglagePartage, isDirectory: true) }
+        guard let a = archives.first else { return nil }
+        return a.url.deletingLastPathComponent().appendingPathComponent("Index Groom Pix", isDirectory: true)
+    }
+
+    func choisirDossierPartage() {
+        let p = NSOpenPanel()
+        p.title = "Dossier partagé entre les Mac"
+        p.message = "Un dossier que tous les Mac du bureau voient (sur le NAS, à côté des archives, pas dedans). Chaque Mac y dépose la fiche des concours qu'il a lus."
+        p.canChooseDirectories = true
+        p.canChooseFiles = false
+        p.canCreateDirectories = true
+        p.prompt = "Choisir"
+        guard p.runModal() == .OK, let u = p.url else { return }
+        changerPartage(u.path)
+    }
+
+    func changerPartage(_ valeur: String) {
+        reglagePartage = valeur
+        UserDefaults.standard.set(valeur, forKey: "bureauPartage")
+        indexeur?.dossierPartage = dossierPartage
+        verifierAnneesPartagees()
+        if dossierPartage != nil { indexeur?.lancer(archives.filter(\.present)) }
+    }
+
+    /// Les années qu'un autre Mac a déjà lues (dossier partagé) et que ce Mac n'a pas : proposées en un clic.
+    func verifierAnneesPartagees() {
+        guard let partage = dossierPartage else { anneesProposees = []; return }
+        let parent = partage.deletingLastPathComponent()
+        let connues = Set(archives.map { URL(fileURLWithPath: $0.chemin).lastPathComponent })
+        anneesProposees = PartageIndex.anneesPartagees(partage)
+            .filter { !connues.contains($0) }
+            .map { parent.appendingPathComponent($0, isDirectory: true) }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    /// Ajoute une année proposée par le partage (même dossier que sur l'autre Mac).
+    func ajouterAnnee(_ u: URL) {
+        guard !archives.contains(where: { $0.chemin == u.path }) else { return }
+        let v = try? u.resourceValues(forKeys: [.volumeURLForRemountingKey, .volumeLocalizedNameKey])
+        let a = ArchiveAnnee(annee: ArchiveAnnee.anneeDevinee(u.lastPathComponent), chemin: u.path,
+                             remontage: v?.volumeURLForRemounting?.absoluteString ?? "", nomDisque: v?.volumeLocalizedName ?? "")
+        archives.append(a)
+        garder()
+        verifierDisques()
+        indexeur?.dossierPartage = dossierPartage
+        indexeur?.lancer([a])
+        verifierAnneesPartagees()
+        message = "Année \(a.annee) ajoutée : les concours déjà lus par un autre Mac sont repris sans relire les photos."
+    }
+
     func ajouterAnnee() {
         let p = NSOpenPanel()
         p.title = "Ajouter une année"
@@ -102,6 +164,7 @@ final class EtatBureau: ObservableObject {
         guard !nouvelles.isEmpty else { return }
         archives += nouvelles
         garder()
+        indexeur?.dossierPartage = dossierPartage
         verifierDisques()
         indexeur?.lancer(nouvelles)
         message = nouvelles.count == 1 ? "Année \(nouvelles[0].annee) ajoutée : l'indexation commence (priorité basse)."
@@ -174,6 +237,7 @@ final class EtatBureau: ObservableObject {
             a.present && (index?.derniereVerification(archive: a.id).map { Date().timeIntervalSince($0) > 3600 } ?? true)
         }
         indexeur?.lancer(vieilles)
+        verifierAnneesPartagees()
         chercherBientot(tout: true)
         taillesBientot(forcer: true)
     }
@@ -187,6 +251,9 @@ final class EtatBureau: ObservableObject {
             relireComptes()
             chercherBientot()
             taillesBientot(forcer: true)
+            if p.reprises > 0 {
+                message = "\(p.reprises.formatted()) photo\(p.reprises > 1 ? "s" : "") reprise\(p.reprises > 1 ? "s" : "") de l'index d'un autre Mac (pas relues sur le disque)."
+            }
             if !p.message.isEmpty { message = p.message }
         } else if p.etape == .lecture, p.lues % 500 == 0 {
             relireComptes()
