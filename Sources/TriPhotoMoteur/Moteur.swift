@@ -1600,7 +1600,33 @@ public final class Moteur: ObservableObject {
             file.sync { journal?.mettreAJour(g); message = "Recodage de \(g.nom) en \(code.texte) : \(raison)." }
         }
         guard let original = Moteur.trouverOriginal(f, travail: travail) else {
-            noterSeulement("original introuvable (ni à sa place, ni dans le dossier de travail de Lightroom) : copie et original pas refaits")
+            // Essai du 29/11 : Lightroom avait rangé les originaux hors du « dossier de travail » réglé, et tous les
+            // changements de code étaient perdus. La copie du serveur suffit pour suivre : elle change de dossier et
+            // reçoit le nouveau code (sans recompression). Seul l'original reste avec l'ancien code.
+            let fm = FileManager.default
+            guard !f.copie.isEmpty, fm.fileExists(atPath: f.copie), fm.fileExists(atPath: c.serveur.path) else {
+                noterSeulement("original introuvable (ni à sa place, ni dans le dossier de travail de Lightroom) et pas de copie sur le serveur : rien n'a pu être refait")
+                return
+            }
+            f.codeFinal = code.texte
+            let ancienne = URL(fileURLWithPath: f.copie)
+            let dossier = Moteur.dossierCopie(f, code: code, config: c)
+            let nouvelle = dossier.appendingPathComponent(ancienne.lastPathComponent)
+            let neuf = !fm.fileExists(atPath: dossier.path)
+            do {
+                try fm.createDirectory(at: dossier, withIntermediateDirectories: true)
+                try TraitementPhoto.copierAvecIPTC(de: ancienne, vers: nouvelle, motsCles: [], codeOrigine: f.code, copyright: code.texte)
+                if ancienne.path != nouvelle.path {
+                    try? fm.removeItem(at: ancienne)
+                    galerie?.copieFaite(dans: ancienne.deletingLastPathComponent(), nouveau: false)
+                }
+                galerie?.copieFaite(dans: dossier, nouveau: neuf)
+                f.copie = nouvelle.path
+                noterSeulement("copie du serveur recodée et rangée dans la bonne épreuve ; original introuvable (Lightroom l'a rangé ailleurs que le dossier de travail réglé) : l'original garde l'ancien code")
+            } catch {
+                noterSeulement("original introuvable et copie du serveur pas recodée (\(error.localizedDescription))")
+            }
+            file.sync { dernierEnLigne = .distantPast }
             return
         }
         guard FileManager.default.fileExists(atPath: c.serveur.path) else {
