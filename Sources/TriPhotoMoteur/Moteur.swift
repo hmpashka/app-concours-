@@ -230,6 +230,8 @@ public final class Moteur: ObservableObject {
     private var debutJournee = Calendar.current.startOfDay(for: Date())
     private var message = ""
     private var alerteSauvegarde = ""
+    private var alerteLightroom = ""                     // photos jamais retrouvées dans le dossier de travail (29/11)
+    private var derniereVerifLightroom = Date.distantPast
     private var pause = false
     private var chrono: Chrono?
     private var enAttenteChrono: [String: Date] = [:]           // photos gardées en réception (chrono, _00)
@@ -397,6 +399,7 @@ public final class Moteur: ObservableObject {
             pause = false
             message = ""
             alerteSauvegarde = ""
+            alerteLightroom = ""
         }
         DispatchQueue.main.async {
             self.actif = false
@@ -455,6 +458,10 @@ public final class Moteur: ObservableObject {
         if let s = suivi, maintenant.timeIntervalSince(dernierSuivi) >= 15 {
             dernierSuivi = maintenant
             s.examiner { [weak self] constat in self?.file.async { self?.appliquer(constat) } }
+        }
+        if maintenant.timeIntervalSince(derniereVerifLightroom) >= 60 {
+            derniereVerifLightroom = maintenant
+            verifierLightroom(config: c, journal: j, maintenant: maintenant)
         }
 
         if !pause { galerie?.peutEtre() }
@@ -1028,6 +1035,7 @@ public final class Moteur: ObservableObject {
             }
         }
         if !alerteSauvegarde.isEmpty { r.alertes.append(alerteSauvegarde) }
+        if !alerteLightroom.isEmpty { r.alertes.append(alerteLightroom) }
         if let g = r.galerie, g.ok == false { r.alertes.append(g.message) }
         if let g = r.galerieEnLigne, g.ok == false { r.alertes.append(g.message) }
         DispatchQueue.main.async { self.resume = r }
@@ -2252,5 +2260,29 @@ extension Moteur {
     /// Lancé par la file des détections : reporte le résultat sur `file`.
     func signalerDetection(id: Int64, reconnu r: Reconnu, memoire m: Memoire) {
         file.async { [weak self] in self?.apresDetection(id: id, reconnu: r, memoire: m) }
+    }
+}
+
+
+// MARK: - Lightroom retrouve-t-il les photos ? (essai du 29/11)
+
+extension Moteur {
+    /// Une photo partie vers Lightroom depuis plus de 10 minutes doit avoir été vue dans le dossier de travail.
+    /// Sinon (dossier de travail mal réglé, Lightroom qui renomme les fichiers à l'importation…), les suppressions
+    /// et les changements de code ne retrouvent pas l'original : on le dit tout de suite sur l'Accueil.
+    fileprivate func verifierLightroom(config c: ConfigMoteur, journal j: Journal, maintenant: Date) {
+        let importe = c.importLightroom.standardizedFileURL.path + "/"
+        let perdues = j.fiches(etat: .envoyee, majDepuis: debutJournee, limite: 5000)
+            .filter { $0.chemin.hasPrefix(importe) && maintenant.timeIntervalSince($0.maj) > 600 }
+        guard !perdues.isEmpty else { alerteLightroom = ""; return }
+        let n = perdues.count
+        if let travail = c.travailLightroom {
+            alerteLightroom = "Lightroom : \(n) photo\(n > 1 ? "s" : "") partie\(n > 1 ? "s" : "") depuis plus de 10 min "
+                + "jamais retrouvée\(n > 1 ? "s" : "") dans le dossier de travail (\(travail.lastPathComponent)). "
+                + "Vérifie ce réglage et que l'importation de Lightroom ne renomme pas les fichiers : sinon les suppressions "
+                + "et changements de code ne suivent pas l'original."
+        } else {
+            alerteLightroom = "Dossier de travail Lightroom pas réglé : les suppressions et changements de code ne peuvent pas suivre l'original (\(n) photo\(n > 1 ? "s" : "") concernée\(n > 1 ? "s" : ""))."
+        }
     }
 }
