@@ -33,7 +33,7 @@ struct AValiderView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            if etat.panneauGauche {
+            if etat.voirGauche {
                 listeSeries.frame(width: 300).background(Theme.panneau).repere("avalider.series")
                 Divider().overlay(Theme.bordure)
             }
@@ -55,7 +55,7 @@ struct AValiderView: View {
             }
             .frame(maxWidth: .infinity)
             .repere("avalider.detail")
-            if etat.panneauDroit {
+            if etat.voirDroit {
                 Divider().overlay(Theme.bordure)
                 panneauDroit.frame(width: 300).background(Theme.panneau).repere("avalider.droite")
             }

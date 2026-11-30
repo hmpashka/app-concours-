@@ -15,12 +15,12 @@ struct EnvoiNASView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            if etat.panneauGauche {
+            if etat.voirGauche {
                 gauche.frame(width: 300).background(Theme.panneau)
                 Divider().overlay(Theme.bordure)
             }
             centre.frame(maxWidth: .infinity)
-            if etat.panneauDroit {
+            if etat.voirDroit {
                 Divider().overlay(Theme.bordure)
                 droite.frame(width: 320).background(Theme.panneau)
             }

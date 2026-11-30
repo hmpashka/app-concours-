@@ -10,12 +10,12 @@ struct MessagesView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            if etat.panneauGauche {
+            if etat.voirGauche {
                 conversations.frame(width: 260).background(Theme.panneau).repere("messages.conversations")
                 Divider().overlay(Theme.bordure)
             }
             fil.frame(maxWidth: .infinity, maxHeight: .infinity).repere("messages.fil")
-            if etat.panneauDroit {
+            if etat.voirDroit {
                 Divider().overlay(Theme.bordure)
                 iphones.frame(width: 280).background(Theme.panneau).repere("messages.iphones")
             }

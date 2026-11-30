@@ -58,7 +58,7 @@ final class Visite: ObservableObject {
 
     func commencer(_ p: ParcoursVisite, etat: Etat) {
         if etat.pleinEcran { return }                    // le bandeau est caché : la visite attendra la sortie
-        etat.panneauGauche = true; etat.panneauDroit = true
+        etat.montrerPanneaux()
         parcours = p; index = 0
         entrer(etat: etat)
     }

@@ -30,6 +30,11 @@ struct ContentView: View {
         .background(Theme.fond)
         .foregroundStyle(Theme.texte)
         .frame(minWidth: 980, minHeight: 640)
+        .background(GeometryReader { g in
+            Color.clear
+                .onAppear { etat.changerLargeur(g.size.width) }
+                .onChange(of: g.size.width) { l in etat.changerLargeur(l) }
+        })
         .sheet(isPresented: Binding(get: { etat.test.montrer }, set: { etat.test.montrer = $0 })) {
             TestDemarrageView(test: etat.test).environmentObject(etat)
         }
@@ -89,8 +94,11 @@ struct Bandeau: View {
         return morceaux.joined(separator: " · ")
     }
 
+    /// Fenêtre étroite (passe de responsivité 30/11) : onglets plus serrés, Pause en icône seule.
+    private var compact: Bool { etat.largeurFenetre < 1200 }
+
     var body: some View {
-        HStack(alignment: .center, spacing: 24) {
+        HStack(alignment: .center, spacing: compact ? 10 : 24) {
             VStack(alignment: .leading, spacing: 2) {
                 // une ligne chacun, coupés au milieu si la fenêtre est étroite (essai du 26/11 : titre sur 4 lignes)
                 Text(etat.reglages.nomConcours.isEmpty ? "Nouveau concours" : etat.reglages.nomConcours)
@@ -115,9 +123,9 @@ struct Bandeau: View {
                                     .foregroundStyle(Color.black)
                             }
                         }
-                            .font(.system(size: 13, weight: etat.ecran == e ? .semibold : .regular))
+                            .font(.system(size: compact ? 12 : 13, weight: etat.ecran == e ? .semibold : .regular))
                             .foregroundStyle(etat.ecran == e ? Theme.texte : Theme.texteDiscret)
-                            .padding(.horizontal, 10)
+                            .padding(.horizontal, compact ? 6 : 10)
                             .padding(.vertical, 9)
                             .background(etat.ecran == e ? Theme.selection : Color.clear, in: RoundedRectangle(cornerRadius: 5))
                     }
@@ -135,6 +143,7 @@ struct Bandeau: View {
                     moteur.mettreEnPause(!enPause)
                 } label: {
                     Label(enPause ? "Reprendre" : "Pause", systemImage: enPause ? "play.fill" : "pause.fill")
+                        .labelStyle(BandeauLabel(icone: compact))
                         .font(.system(size: 12, weight: enPause ? .semibold : .regular))
                         .foregroundStyle(enPause ? Color.black : Theme.texte)
                         .padding(.horizontal, 12).padding(.vertical, 6)
@@ -163,9 +172,18 @@ struct Bandeau: View {
             .repere("bandeau.cloturer")
             BoutonAide().repere("bandeau.aide")
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, compact ? 12 : 20)
         .padding(.vertical, 12)
         .background(Theme.panneau)
+    }
+}
+
+/// Icône seule (fenêtre étroite) ou icône + texte.
+private struct BandeauLabel: LabelStyle {
+    var icone: Bool
+    @ViewBuilder
+    func makeBody(configuration: Configuration) -> some View {
+        if icone { configuration.icon } else { HStack(spacing: 5) { configuration.icon; configuration.title } }
     }
 }
 

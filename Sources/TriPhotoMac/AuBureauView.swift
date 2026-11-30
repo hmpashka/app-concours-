@@ -42,7 +42,7 @@ struct AuBureauView: View {
 
     private var ecranRecherche: some View {
         HStack(spacing: 0) {
-            if etat.panneauGauche {
+            if etat.voirGauche {
                 gauche.frame(width: 290).background(Theme.panneau)
                 Divider().overlay(Theme.bordure)
             }
@@ -58,7 +58,7 @@ struct AuBureauView: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            if etat.panneauDroit {
+            if etat.voirDroit {
                 Divider().overlay(Theme.bordure)
                 droite.frame(width: 320).background(Theme.panneau)
             }
@@ -165,30 +165,13 @@ struct AuBureauView: View {
             .padding(.horizontal, 12).padding(.vertical, 8)
             .background(Theme.fond, in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.accent))
-            HStack(spacing: 10) {
-                Picker("Chercher dans", selection: $bureau.recherche.champ) {
-                    ForEach(RechercheArchives.Champ.allCases) { Text($0.rawValue).tag($0) }
+            // une ligne si la place le permet, sinon deux (passe de responsivité, 30/11)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { filtresListes; filtresTexte; Spacer(minLength: 0) }
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 10) { filtresListes; Spacer(minLength: 0) }
+                    HStack(spacing: 10) { filtresTexte; Spacer(minLength: 0) }
                 }
-                .frame(width: 210)
-                Picker("Année", selection: $bureau.recherche.archive) {
-                    Text("Toutes").tag(String?.none)
-                    ForEach(bureau.archives) { Text($0.annee).tag(Optional($0.id)) }
-                }
-                .frame(width: 150)
-                Picker("Concours", selection: $bureau.recherche.concours) {
-                    Text("Tous").tag(String?.none)
-                    ForEach(bureau.listeConcours, id: \.self) { Text($0).tag(Optional($0)) }
-                }
-                .frame(width: 260)
-                TextField("Épreuve (n° ou nom)", text: $bureau.recherche.epreuve)
-                    .textFieldStyle(.roundedBorder).frame(width: 150)
-                Toggle("Entre deux dates", isOn: $avecDates).toggleStyle(.checkbox)
-                if avecDates {
-                    DatePicker("", selection: $du, displayedComponents: .date).labelsHidden().frame(width: 110)
-                    Text("et").foregroundStyle(Theme.texteDiscret)
-                    DatePicker("", selection: $au, displayedComponents: .date).labelsHidden().frame(width: 110)
-                }
-                Spacer(minLength: 0)
             }
             .font(.system(size: 12))
             .onChange(of: avecDates) { _ in reglerDates() }
@@ -197,6 +180,36 @@ struct AuBureauView: View {
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
         .background(Theme.panneau)
+    }
+
+    @ViewBuilder
+    private var filtresListes: some View {
+        Picker("Chercher dans", selection: $bureau.recherche.champ) {
+            ForEach(RechercheArchives.Champ.allCases) { Text($0.rawValue).tag($0) }
+        }
+        .frame(minWidth: 180, maxWidth: 210)
+        Picker("Année", selection: $bureau.recherche.archive) {
+            Text("Toutes").tag(String?.none)
+            ForEach(bureau.archives) { Text($0.annee).tag(Optional($0.id)) }
+        }
+        .frame(minWidth: 120, maxWidth: 150)
+        Picker("Concours", selection: $bureau.recherche.concours) {
+            Text("Tous").tag(String?.none)
+            ForEach(bureau.listeConcours, id: \.self) { Text($0).tag(Optional($0)) }
+        }
+        .frame(minWidth: 180, maxWidth: 260)
+    }
+
+    @ViewBuilder
+    private var filtresTexte: some View {
+        TextField("Épreuve (n° ou nom)", text: $bureau.recherche.epreuve)
+            .textFieldStyle(.roundedBorder).frame(width: 150)
+        Toggle("Entre deux dates", isOn: $avecDates).toggleStyle(.checkbox).fixedSize()
+        if avecDates {
+            DatePicker("", selection: $du, displayedComponents: .date).labelsHidden().frame(width: 110)
+            Text("et").foregroundStyle(Theme.texteDiscret)
+            DatePicker("", selection: $au, displayedComponents: .date).labelsHidden().frame(width: 110)
+        }
     }
 
     private func reglerDates() {

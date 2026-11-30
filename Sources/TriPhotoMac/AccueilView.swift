@@ -48,7 +48,7 @@ struct AccueilView: View {
             }
             .frame(maxWidth: .infinity)
             .repere("accueil.principal")
-            if etat.panneauDroit {
+            if etat.voirDroit {
                 Divider().overlay(Theme.bordure)
                 panneauDroit.frame(width: 300).background(Theme.panneau)
             }
@@ -186,24 +186,36 @@ struct AccueilView: View {
     /// Heure du chrono si on l'a (les passages sont à l'heure du chrono), sinon celle du Mac.
     private var maintenantChrono: Double { r.heureChrono > 0 ? r.heureChrono : Date().timeIntervalSince1970 }
 
+    /// Les voyants, en entier ou en version courte (fenêtre étroite : premiers mots seulement, le reste au survol).
+    @ViewBuilder
+    private func voyants(court: Bool) -> some View {
+        HStack(spacing: court ? 10 : 16) {
+            if r.chrono != nil {
+                Voyant(texte: court ? "Chrono" : etat.texteChronos, etat: r.chrono?.ok, aide: r.chrono?.erreur ?? "")
+            }
+            let nas = etat.reglages.dossierServeurLocal
+            Voyant(texte: court ? "NAS" : "NAS du stand", etat: nas.isEmpty ? false : FileManager.default.fileExists(atPath: nas),
+                   aide: nas.isEmpty ? "Pas réglé" : nas)
+            if let g = r.galerie { Voyant(texte: court ? "Stand" : "Galerie du stand", etat: g.ok, aide: g.message) }
+            Voyant(texte: court ? "LR" : "Lightroom", etat: r.alerteLightroom.isEmpty, aide: r.alerteLightroom.isEmpty ? "Les photos sont bien retrouvées dans le dossier de travail." : r.alerteLightroom)
+            if let g = r.galerieEnLigne { Voyant(texte: court ? "En ligne" : "Galerie en ligne", etat: g.ok, aide: g.message) }
+            let n = etat.serveur.connectes.count
+            Voyant(texte: court ? "\(n) 📱" : "\(n) iPhone", etat: n > 0 ? true : nil, aide: "App Piste connectées à ce Mac")
+        }
+    }
+
     private var bandeau: some View {
         HStack(spacing: 16) {
             if moteur.actif {
-                if r.chrono != nil {
-                    Voyant(texte: etat.texteChronos, etat: r.chrono?.ok, aide: r.chrono?.erreur ?? "")
+                ViewThatFits(in: .horizontal) {
+                    voyants(court: false)
+                    voyants(court: true)
                 }
-                let nas = etat.reglages.dossierServeurLocal
-                Voyant(texte: "NAS du stand", etat: nas.isEmpty ? false : FileManager.default.fileExists(atPath: nas),
-                       aide: nas.isEmpty ? "Pas réglé" : nas)
-                if let g = r.galerie { Voyant(texte: "Galerie du stand", etat: g.ok, aide: g.message) }
-                Voyant(texte: "Lightroom", etat: r.alerteLightroom.isEmpty, aide: r.alerteLightroom.isEmpty ? "Les photos sont bien retrouvées dans le dossier de travail." : r.alerteLightroom)
-                if let g = r.galerieEnLigne { Voyant(texte: "Galerie en ligne", etat: g.ok, aide: g.message) }
-                let n = etat.serveur.connectes.count
-                Voyant(texte: "\(n) iPhone", etat: n > 0 ? true : nil, aide: "App Piste connectées à ce Mac")
+                .layoutPriority(1)
             } else {
                 Text("Tri arrêté").font(.system(size: 12)).foregroundStyle(Theme.texteDiscret)
             }
-            Spacer()
+            Spacer(minLength: 8)
             if etat.test.enCours {
                 Button { etat.test.montrer = true } label: {
                     HStack(spacing: 5) { ProgressView().controlSize(.mini); Text("Test de démarrage…") }
@@ -219,10 +231,12 @@ struct AccueilView: View {
             } else if moteur.actif {
                 Button("Faire le test de démarrage") { etat.test.lancer(etat) }.buttonStyle(BoutonStyle())
             }
-            Button { etat.aideRaccourcis = true } label: { Text("? raccourcis") }
+            Button { etat.aideRaccourcis = true } label: { Text(etat.largeurFenetre < 1200 ? "?" : "? raccourcis") }
                 .buttonStyle(BoutonPlat()).font(.system(size: 12)).foregroundStyle(Theme.texteDiscret)
+                .help("Raccourcis clavier (⌘/)")
         }
-        .padding(.horizontal, 24).padding(.vertical, 7)
+        .lineLimit(1)
+        .padding(.horizontal, etat.largeurFenetre < 1200 ? 14 : 24).padding(.vertical, 7)
         .background(Theme.panneau)
     }
 
@@ -253,76 +267,111 @@ struct AccueilView: View {
         }
     }
 
-    private func ligneEpreuve(_ e: LigneEpreuve) -> some View {
+    @ViewBuilder
+    private func nomEpreuve(_ e: LigneEpreuve) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            (Text(CodePassage.deuxChiffres(e.numero)).foregroundColor(Theme.accent) + Text(" " + (e.nom.isEmpty ? "Épreuve" : e.nom)))
+                .font(.system(size: 13, weight: .semibold)).lineLimit(1)
+            Text([e.piste, e.heure, "\(e.engages) engagés"].filter { !$0.isEmpty }.joined(separator: " · "))
+                .font(.system(size: 11)).foregroundStyle(Theme.texteDiscret).lineLimit(1)
+        }
+    }
+
+    @ViewBuilder
+    private func avancement(_ e: LigneEpreuve) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ProgressView(value: Double(min(e.partis, e.engages)), total: Double(max(1, e.engages)))
+                .tint(e.statut == .enCours ? Theme.accent : Theme.texteTresDiscret)
+            HStack(spacing: 6) {
+                Text("\(e.partis)/\(e.engages) passés").font(.system(size: 11)).foregroundStyle(Theme.texteDiscret)
+                switch e.statut {
+                case .terminee: Pastille(texte: "terminée", genre: .neutre)
+                case .enCours:
+                    Pastille(texte: e.finEstimee.map { "en cours · fin vers \(heure($0))" } ?? "en cours", genre: .ok)
+                case .aVenir: Pastille(texte: e.heure.isEmpty ? "à venir" : "à \(e.heure)", genre: .neutre)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func batons(_ e: LigneEpreuve) -> some View {
         let sans = e.sansPhoto(maintenant: maintenantChrono)
         let peu = Set(e.peuDePhotos.map(\.dossard))
         let rouges = Set(sans.map(\.dossard))
         let plusHaut = max(1, e.couples.map(\.photos).max() ?? 1)
-        return HStack(alignment: .center, spacing: 14) {
-            VStack(alignment: .leading, spacing: 2) {
-                (Text(CodePassage.deuxChiffres(e.numero)).foregroundColor(Theme.accent) + Text(" " + (e.nom.isEmpty ? "Épreuve" : e.nom)))
-                    .font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                Text([e.piste, e.heure, "\(e.engages) engagés"].filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.system(size: 11)).foregroundStyle(Theme.texteDiscret).lineLimit(1)
-            }
-            .frame(width: 210, alignment: .leading)
-            VStack(alignment: .leading, spacing: 4) {
-                ProgressView(value: Double(min(e.partis, e.engages)), total: Double(max(1, e.engages)))
-                    .tint(e.statut == .enCours ? Theme.accent : Theme.texteTresDiscret)
-                HStack(spacing: 6) {
-                    Text("\(e.partis)/\(e.engages) passés").font(.system(size: 11)).foregroundStyle(Theme.texteDiscret)
-                    switch e.statut {
-                    case .terminee: Pastille(texte: "terminée", genre: .neutre)
-                    case .enCours:
-                        Pastille(texte: e.finEstimee.map { "en cours · fin vers \(heure($0))" } ?? "en cours", genre: .ok)
-                    case .aVenir: Pastille(texte: e.heure.isEmpty ? "à venir" : "à \(e.heure)", genre: .neutre)
+        HStack(alignment: .bottom, spacing: 2) {
+            ForEach(e.couples) { c in
+                let couleur: Color = !c.passe ? .clear : rouges.contains(c.dossard) ? Theme.erreur
+                    : peu.contains(c.dossard) ? Theme.orange : Theme.accent
+                Group {
+                    if !c.passe {
+                        RoundedRectangle(cornerRadius: 1).strokeBorder(Theme.texteTresDiscret, style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
+                            .frame(height: 30)
+                    } else if c.photos == 0 {
+                        RoundedRectangle(cornerRadius: 1).fill(rouges.contains(c.dossard) ? Theme.erreur : Theme.texteTresDiscret).frame(height: 30)
+                    } else {
+                        RoundedRectangle(cornerRadius: 1).fill(couleur)
+                            .frame(height: max(3, CGFloat(c.photos) / CGFloat(plusHaut) * 32))
                     }
                 }
+                .frame(minWidth: 2, maxWidth: 9)
+                .help(bulle(c, epreuve: e))
+                .onTapGesture { voirCouple(c, epreuve: e) }
             }
-            .frame(width: 220, alignment: .leading)
-            // un bâton par couple
-            HStack(alignment: .bottom, spacing: 2) {
-                ForEach(e.couples) { c in
-                    let couleur: Color = !c.passe ? .clear : rouges.contains(c.dossard) ? Theme.erreur
-                        : peu.contains(c.dossard) ? Theme.orange : Theme.accent
-                    Group {
-                        if !c.passe {
-                            RoundedRectangle(cornerRadius: 1).strokeBorder(Theme.texteTresDiscret, style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
-                                .frame(height: 30)
-                        } else if c.photos == 0 {
-                            RoundedRectangle(cornerRadius: 1).fill(rouges.contains(c.dossard) ? Theme.erreur : Theme.texteTresDiscret).frame(height: 30)
-                        } else {
-                            RoundedRectangle(cornerRadius: 1).fill(couleur)
-                                .frame(height: max(3, CGFloat(c.photos) / CGFloat(plusHaut) * 32))
-                        }
-                    }
-                    .frame(minWidth: 2, maxWidth: 9)
-                    .help(bulle(c, epreuve: e))
-                    .onTapGesture { voirCouple(c, epreuve: e) }
+        }
+    }
+
+    @ViewBuilder
+    private func nombrePhotos(_ e: LigneEpreuve) -> some View {
+        VStack(alignment: .trailing, spacing: 0) {
+            Text(e.photos == 0 ? "—" : "\(e.photos)").font(.system(size: 14, weight: .semibold))
+            Text("photos").font(.system(size: 11)).foregroundStyle(Theme.texteDiscret)
+        }
+    }
+
+    @ViewBuilder
+    private func sansPhoto(_ e: LigneEpreuve) -> some View {
+        let sans = e.sansPhoto(maintenant: maintenantChrono)
+        HStack(spacing: 4) {
+            if sans.isEmpty {
+                if e.partis > 0 { Text("✓ tous ont des photos").font(.system(size: 11)).foregroundStyle(Theme.ok) }
+            } else {
+                ForEach(sans.prefix(4)) { c in
+                    Text("n° \(CodePassage.deuxChiffres(c.dossard))").font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Theme.erreur)
+                        .padding(.horizontal, 6).padding(.vertical, 1)
+                        .background(Theme.erreur.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
+                        .help(bulle(c, epreuve: e))
+                        .onTapGesture { voirCouple(c, epreuve: e) }
+                }
+                if sans.count > 4 { Text("+\(sans.count - 4)").font(.system(size: 11)).foregroundStyle(Theme.erreur) }
+            }
+        }
+    }
+
+    /// Une ligne par épreuve. Fenêtre large : tout sur une ligne. Fenêtre étroite (passe de responsivité 30/11) :
+    /// nom, photos et dossards sans photo en haut, avancement et bâtons en dessous.
+    private func ligneEpreuve(_ e: LigneEpreuve) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 14) {
+                nomEpreuve(e).frame(width: 210, alignment: .leading)
+                avancement(e).frame(width: 220, alignment: .leading)
+                batons(e).frame(minWidth: CGFloat(max(120, e.couples.count * 4)), maxWidth: .infinity, minHeight: 34, maxHeight: 34, alignment: .bottomLeading)
+                nombrePhotos(e).frame(width: 60, alignment: .trailing)
+                sansPhoto(e).frame(width: 180, alignment: .leading)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .center, spacing: 10) {
+                    nomEpreuve(e).frame(maxWidth: .infinity, alignment: .leading)
+                    sansPhoto(e).fixedSize()
+                    nombrePhotos(e).frame(width: 56, alignment: .trailing)
+                }
+                HStack(alignment: .center, spacing: 10) {
+                    avancement(e).frame(width: 190, alignment: .leading)
+                    batons(e).frame(maxWidth: .infinity, minHeight: 34, maxHeight: 34, alignment: .bottomLeading)
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 34, maxHeight: 34, alignment: .bottomLeading)
-            VStack(alignment: .trailing, spacing: 0) {
-                Text(e.photos == 0 ? "—" : "\(e.photos)").font(.system(size: 14, weight: .semibold))
-                Text("photos").font(.system(size: 11)).foregroundStyle(Theme.texteDiscret)
-            }
-            .frame(width: 60, alignment: .trailing)
-            HStack(spacing: 4) {
-                if sans.isEmpty {
-                    if e.partis > 0 { Text("✓ tous ont des photos").font(.system(size: 11)).foregroundStyle(Theme.ok) }
-                } else {
-                    ForEach(sans.prefix(4)) { c in
-                        Text("n° \(CodePassage.deuxChiffres(c.dossard))").font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Theme.erreur)
-                            .padding(.horizontal, 6).padding(.vertical, 1)
-                            .background(Theme.erreur.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
-                            .help(bulle(c, epreuve: e))
-                            .onTapGesture { voirCouple(c, epreuve: e) }
-                    }
-                    if sans.count > 4 { Text("+\(sans.count - 4)").font(.system(size: 11)).foregroundStyle(Theme.erreur) }
-                }
-            }
-            .frame(width: 180, alignment: .leading)
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
         .background(Theme.panneau, in: RoundedRectangle(cornerRadius: 6))

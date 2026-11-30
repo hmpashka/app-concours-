@@ -29,7 +29,7 @@ struct CommandesView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            if etat.panneauGauche {
+            if etat.voirGauche {
                 gauche.frame(width: 300).background(Theme.panneau).repere("commandes.liste")
                 Divider().overlay(Theme.bordure)
             }

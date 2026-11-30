@@ -26,12 +26,12 @@ struct MemoireView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            if etat.panneauGauche {
+            if etat.voirGauche {
                 panneauCategories.frame(width: 250).background(Theme.panneau).repere("memoire.categories")
                 Divider().overlay(Theme.bordure)
             }
             centre.frame(maxWidth: .infinity, maxHeight: .infinity).repere("memoire.centre")
-            if etat.panneauDroit {
+            if etat.voirDroit {
                 Divider().overlay(Theme.bordure)
                 panneauDroit.frame(width: 290).background(Theme.panneau).repere("memoire.droite")
             }

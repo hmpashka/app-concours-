@@ -24,6 +24,16 @@ final class Etat: ObservableObject {
     @Published var ecran: Ecran = .reglages
     @Published var panneauGauche = true
     @Published var panneauDroit = true
+    /// Largeur de la fenêtre (passe de responsivité, HUGO 30/11/2026) : fenêtre étroite → le panneau de droite se
+    /// replie tout seul (puis celui de gauche si c'est vraiment étroit) et revient quand on élargit. Le choix fait au
+    /// menu n'est pas changé ; afficher un panneau replié au menu le montre quand même.
+    @Published var largeurFenetre: CGFloat = 1280
+    @Published private var forceGauche = false
+    @Published private var forceDroit = false
+    static let largeurPourDroit: CGFloat = 1180
+    static let largeurPourGauche: CGFloat = 860
+    var voirGauche: Bool { panneauGauche && (largeurFenetre >= Etat.largeurPourGauche || forceGauche) }
+    var voirDroit: Bool { panneauDroit && (largeurFenetre >= Etat.largeurPourDroit || forceDroit) }
     @Published var pleinEcran = false
     /// Photo où en était la Revue, pour y revenir après un tour dans un autre onglet (pas publié : rien à redessiner).
     var revuePhotoId: Int64?            // Revue : la photo seule sur fond noir (touche P)
@@ -239,9 +249,32 @@ final class Etat: ObservableObject {
     // MARK: - Panneaux
 
     func basculerTousLesPanneaux() {
-        let afficher = !(panneauGauche || panneauDroit)
+        let afficher = !(voirGauche || voirDroit)
         panneauGauche = afficher
         panneauDroit = afficher
+        forceGauche = afficher
+        forceDroit = afficher
+    }
+
+    /// Les deux panneaux visibles, même dans une fenêtre étroite (visite guidée).
+    func montrerPanneaux() { panneauGauche = true; panneauDroit = true; forceGauche = true; forceDroit = true }
+
+    func basculerGauche() {
+        if panneauGauche && !voirGauche { forceGauche = true } else { panneauGauche.toggle(); forceGauche = panneauGauche }
+    }
+
+    func basculerDroit() {
+        if panneauDroit && !voirDroit { forceDroit = true } else { panneauDroit.toggle(); forceDroit = panneauDroit }
+    }
+
+    /// La fenêtre change de taille : un panneau montré « de force » se replie de nouveau quand on rétrécit encore.
+    func changerLargeur(_ l: CGFloat) {
+        let avant = largeurFenetre
+        largeurFenetre = l
+        if l < avant {
+            if l < Etat.largeurPourDroit { forceDroit = false }
+            if l < Etat.largeurPourGauche { forceGauche = false }
+        }
     }
 
     // MARK: - Fichier FFE

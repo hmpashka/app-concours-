@@ -121,12 +121,12 @@ struct MenusTriPhoto: Commands {
                 .raccourci(raccourcis[.aide])
         }
         CommandGroup(after: .sidebar) {
-            Button(etat.panneauGauche ? "Masquer le panneau de gauche" : "Afficher le panneau de gauche") {
-                etat.panneauGauche.toggle()
+            Button(etat.voirGauche ? "Masquer le panneau de gauche" : "Afficher le panneau de gauche") {
+                etat.basculerGauche()
             }
             .raccourci(raccourcis[.panneauGauche])
-            Button(etat.panneauDroit ? "Masquer le panneau de droite" : "Afficher le panneau de droite") {
-                etat.panneauDroit.toggle()
+            Button(etat.voirDroit ? "Masquer le panneau de droite" : "Afficher le panneau de droite") {
+                etat.basculerDroit()
             }
             .raccourci(raccourcis[.panneauDroit])
             Button("Afficher / masquer tous les panneaux") { etat.basculerTousLesPanneaux() }

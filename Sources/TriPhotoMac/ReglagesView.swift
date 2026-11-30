@@ -42,7 +42,7 @@ struct ReglagesView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            if etat.panneauGauche {
+            if etat.voirGauche {
                 panneauSections
                     .frame(width: 220)
                     .background(Theme.panneau)
@@ -51,7 +51,7 @@ struct ReglagesView: View {
             }
             centre
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            if etat.panneauDroit {
+            if etat.voirDroit {
                 Divider().overlay(Theme.bordure)
                 PretADemarrer()
                     .frame(width: 280)

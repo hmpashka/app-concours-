@@ -154,12 +154,12 @@ struct RevueView: View {
 
     private var ecranNormal: some View {
         HStack(spacing: 0) {
-            if etat.panneauGauche {
+            if etat.voirGauche {
                 ScrollView { filtres }.frame(width: 240).background(Theme.panneau).repere("revue.gauche")
                 Divider().overlay(Theme.bordure)
             }
             centre.frame(maxWidth: .infinity, maxHeight: .infinity)
-            if etat.panneauDroit {
+            if etat.voirDroit {
                 Divider().overlay(Theme.bordure)
                 panneauDroit.frame(width: 300).background(Theme.panneau).repere("revue.droite")
             }

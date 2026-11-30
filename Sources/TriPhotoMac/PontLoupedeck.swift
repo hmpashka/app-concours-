@@ -263,8 +263,8 @@ extension Etat {
         case "ecran.reglages": ecran = .reglages
         case "cloture": if moteur.actif { cloture = .journee }
         case "panneaux": basculerTousLesPanneaux()
-        case "panneauGauche": panneauGauche.toggle()
-        case "panneauDroit": panneauDroit.toggle()
+        case "panneauGauche": basculerGauche()
+        case "panneauDroit": basculerDroit()
         case "pause": if moteur.actif { moteur.mettreEnPause(!moteur.resume.enPause) }
         case "rush": if moteur.resume.aValider > 0 { moteur.rushToutEnvoyer() }
         case "messageLu":
