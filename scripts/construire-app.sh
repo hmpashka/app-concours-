@@ -3,6 +3,12 @@
 #
 #   ./scripts/construire-app.sh            app pour ce Mac
 #   ./scripts/construire-app.sh universel  app pour Mac Intel ET Mac à puce Apple (demande Xcode complet)
+#   SANS_ESSAIS=1 ./scripts/construire-app.sh …   sans les essais (dépannage seulement)
+#
+# Avant de fabriquer l'app (analyse du 30/11/2026) : les tests (swift test) puis les essais extrêmes du moteur
+# (rafale, photos abîmées, NAS débranché, plantage…) sur les photos d'essai. Si une photo est perdue, envoyée
+# deux fois ou modifiée, l'app n'est PAS fabriquée : l'ancienne reste en place. À faire au bureau, jamais en
+# concours (quelques minutes, le Mac travaille). Dossier des photos d'essai : PHOTOS_ESSAI, sinon celui du projet.
 #
 # L'app est signée « ad hoc » (sans compte développeur) : au premier lancement, clic droit > Ouvrir.
 set -euo pipefail
@@ -17,6 +23,22 @@ CODE="$(git -C "$ICI" rev-parse --short HEAD 2>/dev/null || echo inconnu)"
 if [ -n "$(git -C "$ICI" status --porcelain -- Sources Package.swift 2>/dev/null)" ]; then CODE="$CODE+modifié"; fi
 NOM="Groom Pix"
 APP="build/$NOM.app"
+
+if [ -z "${SANS_ESSAIS:-}" ]; then
+    PHOTOS_ESSAI="${PHOTOS_ESSAI:-$HOME/Desktop/claude/App concours/test/photo prise sur la piste}"
+    echo "== Tests =="
+    swift test 2>&1 | tail -n 5
+    if [ "${PIPESTATUS[0]}" != "0" ]; then echo "ÉCHEC des tests : app pas fabriquée (l'ancienne reste en place)."; exit 1; fi
+    if [ -d "$PHOTOS_ESSAI" ]; then
+        echo "== Essais extrêmes du moteur sur $PHOTOS_ESSAI =="
+        if ! swift run -c release essai-extreme "$PHOTOS_ESSAI"; then
+            echo "ÉCHEC des essais extrêmes : app pas fabriquée (l'ancienne reste en place)."
+            exit 1
+        fi
+    else
+        echo "ATTENTION : pas de photos d'essai ($PHOTOS_ESSAI) : essais extrêmes pas faits."
+    fi
+fi
 
 if [ "${1:-}" = "universel" ]; then
     swift build -c release --arch arm64 --arch x86_64
