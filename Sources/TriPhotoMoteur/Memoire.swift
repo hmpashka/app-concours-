@@ -18,7 +18,7 @@ public struct CategorieMemoire: Identifiable, Hashable, Sendable {
     public var verticales = 0
     public var horizontales: Int { exemples - verticales }
     /// Prête dans un sens au moins.
-    public var prete: Bool { horizontales >= Memoire.minimumExemples || verticales >= Memoire.minimumExemples }
+    public var prete: Bool { cle == "sol" ? exemples >= Memoire.minimumExemples : (horizontales >= Memoire.minimumExemples || verticales >= Memoire.minimumExemples) }
 }
 
 /// Un exemple : une petite vignette (360 px) dans le dossier de sa catégorie.
@@ -392,8 +392,12 @@ extension Memoire {
 /// exemples : retirer un exemple suffit à corriger. Empreintes des exemples gardées sur ce Mac (pas dans iCloud).
 /// Verticales et horizontales apprennent CHACUNE DE LEUR CÔTÉ (HUGO 30/11/2026 : « trop d'erreurs hier ») : une photo
 /// verticale n'est comparée qu'aux exemples verticaux, et une catégorie n'est prête dans un sens qu'avec 20 exemples
-/// dans ce sens.
+/// dans ce sens. Seule exception : le SOL (appareil pointé vers le bas, le sens enregistré par le boîtier ne veut
+/// rien dire) apprend avec les deux sens réunis, pour que la photo d'avant, verticale ou non, soit bien signalée.
 final class Reconnaissance {
+    /// Catégories qui ignorent le sens de la photo.
+    static let sansSens: Set<String> = ["sol"]
+
     private let memoire: Memoire
     private let cache: URL
     private var exemples: [(cle: String, v: [Float], vertical: Bool)] = []
@@ -450,7 +454,12 @@ final class Reconnaissance {
                 guard let v = empreinteExemple(e) else { continue }
                 let vert = Reconnaissance.vertical(e.url) ?? false
                 l.append((cat.cle, v, vert))
-                c[vert]![cat.cle, default: 0] += 1
+                if Reconnaissance.sansSens.contains(cat.cle) {
+                    c[false]![cat.cle, default: 0] += 1
+                    c[true]![cat.cle, default: 0] += 1
+                } else {
+                    c[vert]![cat.cle, default: 0] += 1
+                }
             }
             sig.append("\(cat.cle):\(ex.count):\(ex.first?.nom ?? "")")
         }
@@ -508,7 +517,7 @@ final class Reconnaissance {
         // distances aux exemples du même sens (vectoriel, très rapide même pour des milliers d'exemples)
         var d: [(cle: String, d: Float)] = []
         d.reserveCapacity(exemples.count)
-        for e in exemples where e.vertical == vertical && e.v.count == v.count {
+        for e in exemples where (e.vertical == vertical || Reconnaissance.sansSens.contains(e.cle)) && e.v.count == v.count {
             var x: Float = 0
             vDSP_distancesq(v, 1, e.v, 1, &x, vDSP_Length(v.count))
             d.append((e.cle, x.squareRoot()))

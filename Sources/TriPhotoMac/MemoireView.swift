@@ -85,12 +85,19 @@ struct MemoireView: View {
                             HStack {
                                 Text(c.nom).font(.system(size: 13, weight: choisie == c.cle ? .semibold : .regular))
                                 Spacer()
-                                // horizontales ▭ et verticales ▯ apprennent chacune de leur côté (20 exemples chacune)
-                                Text("▭ \(c.horizontales)").font(.system(size: 12, design: .monospaced))
-                                    .foregroundStyle(c.horizontales >= Memoire.minimumExemples ? Theme.ok : Theme.texteDiscret)
-                                Text("▯ \(c.verticales)").font(.system(size: 12, design: .monospaced))
-                                    .foregroundStyle(c.verticales >= Memoire.minimumExemples ? Theme.ok : Theme.texteDiscret)
-                                    .help("Exemples horizontaux ▭ et verticaux ▯ : chaque sens apprend de son côté, prêt dès 20 exemples.")
+                                // horizontales ▭ et verticales ▯ apprennent chacune de leur côté (20 exemples chacune),
+                                // sauf le sol (les deux sens ensemble)
+                                if c.cle == "sol" {
+                                    Text("\(c.exemples)").font(.system(size: 12, design: .monospaced))
+                                        .foregroundStyle(c.exemples >= Memoire.minimumExemples ? Theme.ok : Theme.texteDiscret)
+                                        .help("Le sol apprend avec les photos verticales et horizontales réunies.")
+                                } else {
+                                    Text("▭ \(c.horizontales)").font(.system(size: 12, design: .monospaced))
+                                        .foregroundStyle(c.horizontales >= Memoire.minimumExemples ? Theme.ok : Theme.texteDiscret)
+                                    Text("▯ \(c.verticales)").font(.system(size: 12, design: .monospaced))
+                                        .foregroundStyle(c.verticales >= Memoire.minimumExemples ? Theme.ok : Theme.texteDiscret)
+                                        .help("Exemples horizontaux ▭ et verticaux ▯ : chaque sens apprend de son côté, prêt dès 20 exemples.")
+                                }
                             }
                             .padding(.horizontal, 10).padding(.vertical, 6)
                             .background(choisie == c.cle ? Theme.selection : Color.clear, in: RoundedRectangle(cornerRadius: 5))
