@@ -27,8 +27,12 @@ APP="build/$NOM.app"
 if [ -z "${SANS_ESSAIS:-}" ]; then
     PHOTOS_ESSAI="${PHOTOS_ESSAI:-$HOME/Desktop/claude/App concours/test/photo prise sur la piste}"
     echo "== Tests =="
-    swift test 2>&1 | tail -n 5
-    if [ "${PIPESTATUS[0]}" != "0" ]; then echo "ÉCHEC des tests : app pas fabriquée (l'ancienne reste en place)."; exit 1; fi
+    JT="$(mktemp)"
+    if ! swift test > "$JT" 2>&1; then
+        tail -n 30 "$JT"; rm -f "$JT"
+        echo "ÉCHEC des tests : app pas fabriquée (l'ancienne reste en place)."; exit 1
+    fi
+    tail -n 3 "$JT"; rm -f "$JT"
     if [ -d "$PHOTOS_ESSAI" ]; then
         echo "== Essais extrêmes du moteur sur $PHOTOS_ESSAI =="
         if ! swift run -c release essai-extreme "$PHOTOS_ESSAI"; then
