@@ -106,6 +106,8 @@ public struct ResumeMoteur {
     public var message = ""
     /// Bouton Pause : plus rien ne part (serveur, Lightroom, galerie) ; les photos attendent dans la réception.
     public var enPause = false
+    /// Depuis quand (pour l'alerte « en pause depuis plus de 15 min » du stand, HUGO 30/11/2026).
+    public var pauseDepuis: Date?
 
     // Étape 2
     public var series: [SerieAValider] = []
@@ -240,6 +242,7 @@ public final class Moteur: ObservableObject {
     private var alerteLightroom = ""                     // photos jamais retrouvées dans le dossier de travail (29/11)
     private var derniereVerifLightroom = Date.distantPast
     private var pause = false
+    private var pauseDepuis: Date?
     private var chrono: Chrono?
     private var enAttenteChrono: [String: Date] = [:]           // photos gardées en réception (chrono, _00)
     private var pisteDuBoitier: [String: String] = [:]          // apprise sur les photos conformes
@@ -929,6 +932,7 @@ public final class Moteur: ObservableObject {
         r.message = message
         r.versionJournal = j.version
         r.enPause = pause
+        r.pauseDepuis = pause ? pauseDepuis : nil
 
         // Étape 2 : séries à valider, photos de code, chrono, _00, courbe.
         r.enAttenteChrono = enAttenteChrono.count
@@ -1418,6 +1422,7 @@ public final class Moteur: ObservableObject {
     public func mettreEnPause(_ p: Bool) {
         file.async { [weak self] in
             guard let self else { return }
+            if p != self.pause { self.pauseDepuis = p ? Date() : nil }
             self.pause = p
             self.enLigne?.mettreEnPause(p)
             self.message = p ? "En pause : plus rien ne part. Les photos attendent dans la réception." : "Reprise : les photos repartent."

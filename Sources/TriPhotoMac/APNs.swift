@@ -233,6 +233,8 @@ import SwiftUI
 /// Réglages 11 : la clé du service d'Apple et les iPhone qui recevront bulles et écran verrouillé.
 struct CarteNotificationsIphone: View {
     @ObservedObject var apns = APNs.partage
+    @AppStorage(ServeurPiste.cleMinutesPause) private var minutesPause = 15
+    @AppStorage(ServeurPiste.cleMinutesSilence) private var minutesSilence = 10
 
     var body: some View {
         Carte(titre: SectionReglages.iphone.rawValue,
@@ -255,6 +257,15 @@ struct CarteNotificationsIphone: View {
             }
             Ligne("Essai") {
                 Button("Envoyer un essai aux iPhone") { apns.essai() }.disabled(!apns.pret)
+            }
+            // iPhone du stand (HUGO 30/11/2026) : alerte si les envois restent en pause trop longtemps
+            Ligne("Stand : alerte si en pause depuis") {
+                HStack(spacing: 6) {
+                    Stepper(value: $minutesPause, in: 1...120) { Text("\(minutesPause) min").monospacedDigit() }.fixedSize()
+                    Text("· boîtier « silencieux » après").foregroundStyle(Theme.texteDiscret)
+                    Stepper(value: $minutesSilence, in: 2...60) { Text("\(minutesSilence) min").monospacedDigit() }.fixedSize()
+                }
+                .font(.system(size: 12))
             }
             if !apns.dernierEtat.isEmpty {
                 Text(apns.dernierEtat).font(.system(size: 12)).foregroundStyle(Theme.texteDiscret)

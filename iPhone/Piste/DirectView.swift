@@ -71,6 +71,7 @@ struct DirectView: View {
             Menu {
                 Button("Changer de piste") { changerPiste = true }
                 Button("Ce n'est pas moi (\(liaison.nom))") { liaison.piste = ""; liaison.nom = "" }
+                Button("Passer en mode Stand") { liaison.role = "stand" }
                 Toggle("Garder l'écran allumé", isOn: $liaison.ecranAllume)
             } label: {
                 VStack(alignment: .leading, spacing: 2) {

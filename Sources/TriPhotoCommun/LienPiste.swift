@@ -27,6 +27,8 @@ public enum DepuisPiste: Codable, Sendable, Equatable {
     /// `sorte` : « notifications » (bulles), « activite » (écran verrouillé en cours), « demarrage » (lancer l'écran verrouillé).
     /// `production` : faux pour une app installée depuis le Mac (serveur d'essai d'Apple), vrai pour TestFlight / App Store.
     case jeton(sorte: String, valeur: String, production: Bool)
+    /// Qui utilise l'app (HUGO 30/11/2026) : photographe sur une piste (l'app de toujours) ou stand (le récap).
+    case role(stand: Bool)
 }
 
 // MARK: - Mac → iPhone
@@ -44,6 +46,89 @@ public enum VersPiste: Codable, Sendable, Equatable {
     case commandes([Commande])
     /// Thème choisi sur le Mac (« bleuOr » ou « graphite ») : l'iPhone prend le même.
     case theme(String)
+    /// Le récap du stand (mode « Stand », HUGO 30/11/2026), envoyé seulement aux iPhone du stand.
+    case stand(StandPiste)
+}
+
+/// Le récap du stand sur l'iPhone : épreuves, équipe, alertes. Rien à régler, rien à trier : quelques Ko, envoyés
+/// seulement quand quelque chose a changé.
+public struct StandPiste: Codable, Sendable, Equatable {
+    public struct Voyant: Codable, Sendable, Equatable, Identifiable {
+        public var id: String { nom }
+        public var nom: String
+        /// vrai : vert, faux : rouge, nil : gris (pas réglé, rien à dire).
+        public var ok: Bool?
+        public var detail: String
+        public init(nom: String, ok: Bool?, detail: String = "") { self.nom = nom; self.ok = ok; self.detail = detail }
+    }
+
+    public struct Epreuve: Codable, Sendable, Equatable, Identifiable {
+        public var id: String { numero }
+        public var numero: String            // « 07 »
+        public var nom: String
+        public var piste: String
+        public var heure: String
+        public var engages: Int
+        public var partis: Int
+        /// « aVenir », « enCours », « terminee »
+        public var statut: String
+        public var finEstimee: Double?
+        public var photos: Int
+        /// Couples passés sans photo (code, cavalier, cheval ; `photos` = heure de passage n'est pas transmise).
+        public var sansPhoto: [CouplePiste]
+        public init(numero: String, nom: String, piste: String, heure: String, engages: Int, partis: Int, statut: String,
+                    finEstimee: Double?, photos: Int, sansPhoto: [CouplePiste]) {
+            self.numero = numero; self.nom = nom; self.piste = piste; self.heure = heure; self.engages = engages
+            self.partis = partis; self.statut = statut; self.finEstimee = finEstimee; self.photos = photos; self.sansPhoto = sansPhoto
+        }
+    }
+
+    /// Une piste de l'équipe : qui y est, ses boîtiers, sa dernière photo.
+    public struct Membre: Codable, Sendable, Equatable, Identifiable {
+        public var id: String { piste + "|" + nom }
+        public var nom: String
+        public var piste: String
+        public var boitiers: String           // « R5-A, R6-B »
+        public var photos: Int
+        public var derniere: Double?
+        /// « ok », « code » (CHANGE TON CODE en cours), « silencieux » (rien depuis un moment pendant une épreuve),
+        /// « absent » (personne de connecté sur cette piste)
+        public var etat: String
+        public init(nom: String, piste: String, boitiers: String, photos: Int, derniere: Double?, etat: String) {
+            self.nom = nom; self.piste = piste; self.boitiers = boitiers; self.photos = photos; self.derniere = derniere; self.etat = etat
+        }
+    }
+
+    public struct Alerte: Codable, Sendable, Equatable, Identifiable {
+        public var id: String
+        public var texte: String
+        /// vrai : rouge (à régler tout de suite), faux : orange.
+        public var grave: Bool
+        public init(id: String, texte: String, grave: Bool) { self.id = id; self.texte = texte; self.grave = grave }
+    }
+
+    public var concours: String
+    public var voyants: [Voyant]
+    public var photos: Int
+    public var aValider: Int
+    public var epreuves: [Epreuve]
+    public var equipe: [Membre]
+    public var alertes: [Alerte]
+    public var aRenvoyer: [PhotoARenvoyer]
+    /// « Remise 07 : 12 photos dans Google Drive »
+    public var remises: [String]
+    /// En pause depuis (heure du Mac), nil : pas en pause.
+    public var pauseDepuis: Double?
+
+    public init(concours: String = "", voyants: [Voyant] = [], photos: Int = 0, aValider: Int = 0, epreuves: [Epreuve] = [],
+                equipe: [Membre] = [], alertes: [Alerte] = [], aRenvoyer: [PhotoARenvoyer] = [], remises: [String] = [],
+                pauseDepuis: Double? = nil) {
+        self.concours = concours; self.voyants = voyants; self.photos = photos; self.aValider = aValider
+        self.epreuves = epreuves; self.equipe = equipe; self.alertes = alertes; self.aRenvoyer = aRenvoyer
+        self.remises = remises; self.pauseDepuis = pauseDepuis
+    }
+
+    public var sansPhoto: Int { epreuves.reduce(0) { $0 + $1.sansPhoto.count } }
 }
 
 public struct AccueilPiste: Codable, Sendable, Equatable {

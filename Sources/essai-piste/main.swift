@@ -46,6 +46,8 @@ chercheur.browseResultsChangedHandler = { resultats, _ in
             print("COMMANDES (\(l.count))")
         case .theme(let t):
             print("THÈME \(t)")
+        case .stand(let st):
+            print("STAND · \(st.epreuves.count) épreuves · \(st.sansPhoto) sans photo · équipe \(st.equipe.map { "\($0.piste) \($0.nom) (\($0.etat))" }.joined(separator: ", ")) · alertes \(st.alertes.map(\.texte).joined(separator: " | "))")
         }
     }
     c.demarrer()

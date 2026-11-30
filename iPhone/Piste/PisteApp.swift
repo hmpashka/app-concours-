@@ -163,7 +163,7 @@ struct EnteteRetour: View {
     }
 }
 
-/// Qui es-tu → quelle piste → Direct.
+/// Photographe ou stand → (photographe) qui es-tu → quelle piste → Direct ; (stand) le récap.
 struct RacineView: View {
     @EnvironmentObject var liaison: Liaison
 
@@ -171,7 +171,11 @@ struct RacineView: View {
         ZStack {
             Style.fond
             Group {
-                if liaison.nom.isEmpty {
+                if liaison.role.isEmpty {
+                    RoleView()
+                } else if liaison.estStand {
+                    StandView()
+                } else if liaison.nom.isEmpty {
                     QuiView()
                 } else if liaison.piste.isEmpty {
                     ChoixPisteView()

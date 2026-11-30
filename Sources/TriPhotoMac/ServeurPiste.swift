@@ -21,7 +21,20 @@ final class ServeurPiste: ObservableObject {
         var dernierDirect: DirectPiste?
         var derniersMessages: [MessagePiste]?
         var dernieresCommandes: [Commande]?
+        /// Mode « Stand » (HUGO 30/11/2026) : reçoit le récap au lieu de l'écran Direct d'une piste.
+        var stand = false
+        var dernierStand: StandPiste?
     }
+
+    /// Réglages › Notifications iPhone : alerte du stand quand les envois sont en pause depuis X min (15 par défaut),
+    /// boîtier « silencieux » quand il n'a rien envoyé depuis Y min pendant une épreuve (10 par défaut).
+    static let cleMinutesPause = "standMinutesPause"
+    static let cleMinutesSilence = "standMinutesSilence"
+    static var minutesPause: Int { let n = UserDefaults.standard.integer(forKey: cleMinutesPause); return n > 0 ? n : 15 }
+    static var minutesSilence: Int { let n = UserDefaults.standard.integer(forKey: cleMinutesSilence); return n > 0 ? n : 10 }
+    /// Nom de « piste » des iPhone du stand pour le service d'Apple (bulles visées).
+    static let pisteStand = "Stand"
+    private var pauseSignalee: Date?
 
     @Published private(set) var connectes: [Connecte] = []
     @Published private(set) var messages: [MessagePiste] = []
@@ -124,8 +137,9 @@ final class ServeurPiste: ObservableObject {
             connectes[i].dernierDirect = nil
             connectes[i].derniersMessages = nil
             connectes[i].dernieresCommandes = nil
+            connectes[i].dernierStand = nil
             connectes[i].canal.envoyer(.theme(ChoixTheme.courant.code))
-            APNs.partage.misAJour(nom: nom, appareil: appareil, piste: piste)
+            APNs.partage.misAJour(nom: nom, appareil: appareil, piste: connectes[i].stand ? ServeurPiste.pisteStand : piste)
             if !nom.isEmpty && !personnes.contains(nom) {
                 personnes.append(nom)
                 Stockage.ecrire(personnes, nom: "personnes-piste.json")
@@ -141,6 +155,14 @@ final class ServeurPiste: ObservableObject {
             ajouter(MessagePiste(qui: c.nom.isEmpty ? "iPhone" : c.nom, piste: c.piste,
                                  texte: "INCIDENT à \(h)" + (note.isEmpty ? "" : " : \(note)"),
                                  heure: heure, pour: "", incident: true))
+        case .role(let stand):
+            connectes[i].stand = stand
+            connectes[i].dernierStand = nil
+            connectes[i].dernierDirect = nil
+            if stand { connectes[i].piste = "" }
+            let c = connectes[i]
+            if !c.appareil.isEmpty { APNs.partage.misAJour(nom: c.nom, appareil: c.appareil, piste: stand ? ServeurPiste.pisteStand : c.piste) }
+            actualiser()
         case .alerteVue(let boitier, _):
             alerteVue?(boitier)
         case .chercherClient(let texte):
@@ -148,7 +170,7 @@ final class ServeurPiste: ObservableObject {
         case .jeton(let sorte, let valeur, let production):
             let c = connectes[i]
             APNs.partage.enregistrer(sorte: sorte, valeur: valeur, production: production,
-                                     nom: c.nom, appareil: c.appareil, piste: c.piste)
+                                     nom: c.nom, appareil: c.appareil, piste: c.stand ? ServeurPiste.pisteStand : c.piste)
             actualiser()
         case .commande(var k):
             if k.par.isEmpty { k.par = connectes[i].nom.isEmpty ? "iPhone" : connectes[i].nom }
@@ -245,13 +267,20 @@ final class ServeurPiste: ObservableObject {
         let reg = reglages()
         let accueil = fabriquerAccueil(r, reg)
         let commandes = connectes.isEmpty ? [] : commandesDuConcours()
+        let stand = connectes.contains(where: \.stand) ? fabriquerStand(r, reg) : nil
+        alertePause(r)
         for i in connectes.indices {
             let c = connectes[i]
             if c.dernierAccueil != accueil {
                 c.canal.envoyer(.accueil(accueil))
                 connectes[i].dernierAccueil = accueil
             }
-            if !c.piste.isEmpty {
+            if c.stand, let stand {
+                if c.dernierStand != stand {
+                    c.canal.envoyer(.stand(stand))
+                    connectes[i].dernierStand = stand
+                }
+            } else if !c.piste.isEmpty {
                 let d = fabriquerDirect(piste: c.piste, r, reg)
                 if c.dernierDirect != d {
                     c.canal.envoyer(.direct(d))
@@ -263,7 +292,8 @@ final class ServeurPiste: ObservableObject {
                 c.canal.envoyer(.commandes(ks))
                 connectes[i].dernieresCommandes = ks
             }
-            let ms = Array(messages.filter { $0.pourPersonne(c.nom) }.suffix(100))
+            // un iPhone du stand voit aussi les messages écrits « au stand »
+            let ms = Array(messages.filter { $0.pourPersonne(c.nom) || (c.stand && $0.pour == ServeurPiste.pisteStand) }.suffix(100))
             if c.derniersMessages != ms {
                 c.canal.envoyer(.messages(ms))
                 connectes[i].derniersMessages = ms
@@ -389,5 +419,112 @@ final class ServeurPiste: ObservableObject {
                                detail: $0.erreur.isEmpty ? "mal transférée" : $0.erreur.lowercased()) }
         d.bienArrivees = r.bienArrivees.map(\.origine)
         return d
+    }
+
+    // MARK: - Mode « Stand » (HUGO 30/11/2026)
+
+    /// Boîtiers d'une piste : choisis à la photo de synchro, sinon appris sur les photos au bon code.
+    private func boitiers(piste: String, source: String?, _ r: ResumeMoteur) -> Set<String> {
+        var b = Set(r.boitierPiste.filter { source != nil && $0.value == source }.map(\.key))
+        for s in r.boitiersSynchro {
+            if s.piste == piste { b.insert(s.boitier) } else if !s.piste.isEmpty { b.remove(s.boitier) }
+        }
+        return b
+    }
+
+    /// Bulle sur les iPhone du stand (app fermée) quand les envois sont en pause depuis plus de X minutes.
+    /// Une seule fois par pause. L'app ouverte le montre dans ses alertes.
+    private func alertePause(_ r: ResumeMoteur) {
+        guard let depuis = r.pauseDepuis else { pauseSignalee = nil; return }
+        let minutes = Int(Date().timeIntervalSince(depuis) / 60)
+        guard minutes >= ServeurPiste.minutesPause, pauseSignalee != depuis else { return }
+        pauseSignalee = depuis
+        let presents = Set(connectes.filter(\.stand).map(\.appareil))
+        APNs.partage.bulle(titre: "Envois en pause depuis \(minutes) min",
+                           texte: "Rien ne part (serveur, Lightroom, galerie). Reprendre sur le Mac.",
+                           pour: { $0.piste == ServeurPiste.pisteStand && !presents.contains($0.appareil) }, urgent: true)
+    }
+
+    private func fabriquerStand(_ r: ResumeMoteur, _ reg: ReglagesConcours) -> StandPiste {
+        let maintenant = Date()
+        let tChrono = r.heureChrono > 0 ? r.heureChrono : maintenant.timeIntervalSince1970
+        // l'heure du chrono vue en heure du Mac (les iPhone affichent l'heure du Mac)
+        let versMac = { (t: Double) in t - r.ecartChrono }
+        var st = StandPiste(concours: reg.nomConcours.isEmpty ? "Concours" : reg.nomConcours)
+
+        // voyants (comme le bandeau de l'Accueil du Mac)
+        if let ch = r.chrono { st.voyants.append(.init(nom: "Chrono", ok: ch.ok, detail: ch.erreur)) }
+        let nas = reg.dossierServeurLocal
+        st.voyants.append(.init(nom: "NAS", ok: nas.isEmpty ? false : FileManager.default.fileExists(atPath: nas),
+                                detail: nas.isEmpty ? "pas réglé" : ""))
+        st.voyants.append(.init(nom: "Lightroom", ok: r.alerteLightroom.isEmpty, detail: r.alerteLightroom))
+        if let g = r.galerie { st.voyants.append(.init(nom: "Galerie", ok: g.ok, detail: g.message)) }
+        if let g = r.galerieEnLigne { st.voyants.append(.init(nom: "En ligne", ok: g.ok, detail: g.message)) }
+        let photographes = connectes.filter { !$0.stand && !$0.piste.isEmpty }
+        st.voyants.append(.init(nom: "\(photographes.count) iPhone", ok: photographes.isEmpty ? nil : true))
+
+        st.photos = r.boitiers.reduce(0) { $0 + $1.photos }
+        st.aValider = r.aValider
+        st.pauseDepuis = r.pauseDepuis?.timeIntervalSince1970
+
+        // épreuves (finies à la fin)
+        st.epreuves = r.epreuves.map { e in
+            StandPiste.Epreuve(numero: CodePassage.deuxChiffres(e.numero), nom: e.nom, piste: e.piste, heure: e.heure,
+                               engages: e.engages, partis: e.partis, statut: e.statut.rawValue,
+                               finEstimee: e.finEstimee.map { (versMac($0) / 60).rounded() * 60 }, photos: e.photos,
+                               sansPhoto: e.sansPhoto(maintenant: tChrono).map {
+                                   CouplePiste(code: $0.code(epreuve: e.numero), cavalier: $0.cavalier, cheval: $0.cheval, photos: 0)
+                               })
+        }
+        .sorted { ($0.statut == "terminee" ? 1 : 0, $0.numero) < ($1.statut == "terminee" ? 1 : 0, $1.numero) }
+
+        // équipe : une ligne par piste des réglages
+        let sources = Array(r.suivis.keys)
+        for p in reg.pistes {
+            let source = ServeurPiste.source(pour: p.nom, reglages: reg, sources: sources)
+            let bs = boitiers(piste: p.nom, source: source, r)
+            let lesBoitiers = r.boitiers.filter { bs.contains($0.nom) }
+            let derniere = lesBoitiers.compactMap(\.derniere).max()
+            let la = connectes.filter { !$0.stand && $0.piste == p.nom && !$0.nom.isEmpty }.map(\.nom)
+            let nom = la.isEmpty ? (p.photographe.isEmpty ? "personne" : p.photographe) : la.joined(separator: ", ")
+            let enCours = source.flatMap { r.suivis[$0] }.map { $0.enPiste != nil } ?? false
+            var etat = la.isEmpty ? "absent" : "ok"
+            if r.alertesCode.contains(where: { bs.contains($0.boitier) }) { etat = "code" }
+            else if enCours, !la.isEmpty,
+                    maintenant.timeIntervalSince(derniere ?? .distantPast) > Double(ServeurPiste.minutesSilence * 60) { etat = "silencieux" }
+            st.equipe.append(.init(nom: nom, piste: p.nom, boitiers: lesBoitiers.map(\.nomAffiche).joined(separator: ", "),
+                                   photos: lesBoitiers.reduce(0) { $0 + $1.photos },
+                                   derniere: derniere?.timeIntervalSince1970, etat: etat))
+        }
+
+        // alertes, les plus graves d'abord
+        if let d = r.pauseDepuis {
+            let m = Int(maintenant.timeIntervalSince(d) / 60)
+            st.alertes.append(.init(id: "pause", texte: "Envois en pause depuis \(m) min : rien ne part. Reprendre sur le Mac.",
+                                    grave: m >= ServeurPiste.minutesPause))
+        }
+        for a in r.alertesCode {
+            let qui = st.equipe.first { $0.boitiers.contains(a.boitier) }
+            st.alertes.append(.init(id: "code" + a.boitier,
+                                    texte: "\(qui.map { "\($0.piste) · \($0.nom)" } ?? "Boîtier \(a.boitier)") : photos encore en \(a.ancien), il faut \(a.attendu) (CHANGE TON CODE envoyé)",
+                                    grave: true))
+        }
+        if !r.alerteLightroom.isEmpty { st.alertes.append(.init(id: "lr", texte: "Lightroom : " + r.alerteLightroom, grave: false)) }
+        for v in st.voyants where v.ok == false && v.nom != "Lightroom" {
+            st.alertes.append(.init(id: "v" + v.nom, texte: v.nom + (v.detail.isEmpty ? " ne répond pas" : " : " + v.detail), grave: true))
+        }
+        for m in st.equipe where m.etat == "silencieux" {
+            let depuis = m.derniere.map { Int((maintenant.timeIntervalSince1970 - $0) / 60) }
+            st.alertes.append(.init(id: "s" + m.piste, texte: "\(m.piste) · \(m.nom) : rien depuis \(depuis.map { "\($0) min" } ?? "le début") pendant l'épreuve", grave: false))
+        }
+        for a in r.alertes { st.alertes.append(.init(id: "m" + a, texte: a, grave: false)) }
+        if r.aValider > 0 { st.alertes.append(.init(id: "valider", texte: "\(r.aValider) photo\(r.aValider > 1 ? "s" : "") à valider sur le Mac", grave: false)) }
+
+        st.aRenvoyer = r.aRenvoyer.prefix(30).map {
+            PhotoARenvoyer(nom: $0.origine, boitier: $0.boitier, heure: $0.recue.timeIntervalSince1970,
+                           detail: $0.erreur.isEmpty ? "mal transférée" : $0.erreur.lowercased())
+        }
+        st.remises = r.remises.copiees.sorted { $0.key < $1.key }.map { "Remise \($0.key) : \($0.value) photo\($0.value > 1 ? "s" : "") dans Google Drive" }
+        return st
     }
 }

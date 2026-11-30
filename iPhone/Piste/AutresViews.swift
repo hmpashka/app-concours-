@@ -58,6 +58,9 @@ struct RenvoyerView: View {
 struct MessagesPisteView: View {
     @EnvironmentObject var liaison: Liaison
     @Environment(\.dismiss) private var fermer
+    /// Dans un onglet du mode Stand : pas de bouton retour.
+    var dansOnglet = false
+    init(dansOnglet: Bool = false) { self.dansOnglet = dansOnglet }
     @State private var texte = ""
     /// Destinataire choisi (HUGO 24/11) : vide = tout le monde, « Stand » = le Mac seulement, sinon une personne.
     @State private var pour = ""
@@ -78,7 +81,11 @@ struct MessagesPisteView: View {
         ZStack {
             Style.fond
             VStack(alignment: .leading, spacing: 12) {
-                EnteteRetour(titre: "Messages", taille: 28, sousTitre: "Choisis à qui tu écris : tout le monde, le stand ou une personne") { fermer() }
+                if dansOnglet {
+                    Text("Messages").font(Style.titre(30)).foregroundStyle(Style.creme)
+                } else {
+                    EnteteRetour(titre: "Messages", taille: 28, sousTitre: "Choisis à qui tu écris : tout le monde, le stand ou une personne") { fermer() }
+                }
                 ScrollViewReader { lecteur in
                     ScrollView(showsIndicators: false) {
                         VStack(spacing: 10) {

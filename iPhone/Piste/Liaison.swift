@@ -19,6 +19,19 @@ final class Liaison: ObservableObject {
     @Published private(set) var commandes: [Commande] = []        // commandes du concours en cours
     @Published private(set) var theme: String = UserDefaults.standard.string(forKey: "theme") ?? "bleuOr"
     @Published private(set) var etat = "Recherche du Mac Groom Pix sur le wifi…"
+    /// Récap du stand reçu du Mac (mode « Stand »).
+    @Published private(set) var stand: StandPiste?
+
+    /// Qui utilise l'app (HUGO 30/11/2026) : « » pas encore choisi, « photographe » (l'app de toujours) ou « stand ».
+    /// Gardé d'un jour à l'autre.
+    @Published var role: String {
+        didSet {
+            UserDefaults.standard.set(role, forKey: "role")
+            if role == "stand" { stand = nil }
+            direBonjour()
+        }
+    }
+    var estStand: Bool { role == "stand" }
 
     @Published var nom: String { didSet { UserDefaults.standard.set(nom, forKey: "nom"); direBonjour() } }
     @Published var piste: String {
@@ -48,6 +61,8 @@ final class Liaison: ObservableObject {
 
     init() {
         nom = UserDefaults.standard.string(forKey: "nom") ?? ""
+        // une app déjà réglée avant le choix Photographe / Stand reste en photographe
+        role = UserDefaults.standard.string(forKey: "role") ?? (UserDefaults.standard.string(forKey: "piste")?.isEmpty == false ? "photographe" : "")
         piste = UserDefaults.standard.string(forKey: "piste") ?? ""
         luJusqua = UserDefaults.standard.double(forKey: "luJusqua")
         ecranAllume = UserDefaults.standard.object(forKey: "ecranAllume") as? Bool ?? true
@@ -157,11 +172,20 @@ final class Liaison: ObservableObject {
         case .commandes(let l): commandes = l
         case .theme(let t):
             if t != theme { UserDefaults.standard.set(t, forKey: "theme"); theme = t }
+        case .stand(let st):
+            guard estStand else { return }
+            NotifsPiste.partage.alertes(st.alertes, avant: stand?.alertes)
+            stand = st
         }
     }
 
+    /// Nom donné au Mac par un iPhone du stand (pour les messages) : le prénom s'il est connu.
+    var nomStand: String { nom.isEmpty ? "Stand iPhone" : nom }
+
     private func direBonjour() {
-        canal?.envoyer(.bonjour(nom: nom, piste: piste, appareil: UIDevice.current.name, version: LienPiste.version))
+        canal?.envoyer(.role(stand: estStand))
+        canal?.envoyer(.bonjour(nom: estStand ? nomStand : nom, piste: estStand ? "" : piste,
+                                appareil: UIDevice.current.name, version: LienPiste.version))
         // les jetons du service d'Apple, redonnés à chaque connexion (le Mac a pu redémarrer)
         for (sorte, valeur) in jetons { canal?.envoyer(.jeton(sorte: sorte, valeur: valeur, production: Liaison.production)) }
     }
@@ -255,6 +279,21 @@ final class NotifsPiste: NSObject, UNUserNotificationCenterDelegate {
             n.sound = m.incident ? .defaultCritical : .default
             n.threadIdentifier = "messages"
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: m.id, content: n, trigger: nil))
+        }
+    }
+
+    /// Mode « Stand » : une bulle pour chaque alerte rouge qui vient d'apparaître (pause trop longue, CHANGE TON CODE,
+    /// NAS ou chrono qui ne répond plus). Rien au premier récap reçu (ce qui était déjà là n'est pas nouveau).
+    func alertes(_ l: [StandPiste.Alerte], avant: [StandPiste.Alerte]?) {
+        guard let avant else { return }
+        let dejaGraves = Set(avant.filter(\.grave).map(\.id))
+        for a in l where a.grave && !dejaGraves.contains(a.id) {
+            let n = UNMutableNotificationContent()
+            n.title = "Stand · alerte"
+            n.body = a.texte
+            n.sound = .default
+            n.threadIdentifier = "alertes"
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "alerte-" + a.id + "-\(Int(Date().timeIntervalSince1970))", content: n, trigger: nil))
         }
     }
 
