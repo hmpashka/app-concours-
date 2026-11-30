@@ -58,4 +58,15 @@ public enum RegleRegulateur {
 
     /// Lightroom est-il « occupé » (import, aperçus, export) ?
     public static func lightroomOccupe(chargeLightroom: Double) -> Bool { chargeLightroom >= 0.25 }
+
+    /// Cadence des envois de la boîte d'envoi vers le NAS du stand (cahier des charges §3.8, analyse du 30/11/2026) :
+    /// les photos des boîtiers et Lightroom passent toujours avant les copies du NAS.
+    /// - rafale (des photos attendent dans la réception) : un petit envoi (2 s) toutes les 10 s ;
+    /// - Lightroom occupé : 4 s d'envoi toutes les 5 s ;
+    /// - au calme : envoi continu (10 s toutes les 2 s), pour rattraper vite.
+    public static func envoiNAS(fileEnRetard: Bool, chargeLightroom: Double) -> (intervalle: TimeInterval, duree: TimeInterval) {
+        if fileEnRetard { return (10, 2) }
+        if lightroomOccupe(chargeLightroom: chargeLightroom) { return (5, 4) }
+        return (2, 10)
+    }
 }

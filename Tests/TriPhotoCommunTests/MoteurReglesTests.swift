@@ -114,4 +114,14 @@ final class ReglesTests: XCTestCase {
         XCTAssertEqual(RegleRegulateur.plafond(reglage: 12, coeurs: 10), 12)
         XCTAssertEqual(RegleRegulateur.plafond(reglage: 0, coeurs: 4), 3)
     }
+
+    /// Envois vers le NAS (30/11/2026) : en rafale et quand Lightroom travaille, ils laissent la place.
+    func testCadenceEnvoiNAS() {
+        let rafale = RegleRegulateur.envoiNAS(fileEnRetard: true, chargeLightroom: 0)
+        let occupe = RegleRegulateur.envoiNAS(fileEnRetard: false, chargeLightroom: 0.6)
+        let calme = RegleRegulateur.envoiNAS(fileEnRetard: false, chargeLightroom: 0.05)
+        XCTAssertGreaterThan(rafale.intervalle, calme.intervalle)
+        XCTAssertLessThan(rafale.duree, calme.duree)
+        XCTAssertLessThan(occupe.duree, calme.duree)
+    }
 }

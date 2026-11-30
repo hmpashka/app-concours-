@@ -409,11 +409,14 @@ public final class Moteur: ObservableObject {
 
     /// Sur `file` : lance un envoi de la boîte vers le NAS (au plus un à la fois, toutes les 2 s au plus).
     private func envoyerBoite(_ maintenant: Date) {
-        guard let b = boite, !envoiNASEnCours, maintenant.timeIntervalSince(dernierEnvoiNAS) >= 2 else { return }
+        // régulateur (§3.8) : en rafale ou quand Lightroom travaille, les copies du NAS passent après
+        let retard = (vuesEnAttente.values.min().map { maintenant.timeIntervalSince($0) } ?? 0) > 5
+        let cadence = RegleRegulateur.envoiNAS(fileEnRetard: retard, chargeLightroom: charge)
+        guard let b = boite, !envoiNASEnCours, maintenant.timeIntervalSince(dernierEnvoiNAS) >= cadence.intervalle else { return }
         envoiNASEnCours = true
         dernierEnvoiNAS = maintenant
         envoiNAS.async { [weak self] in
-            let r = b.envoyer(duree: 10) { dossier, neuf in self?.file.async { self?.galerie?.copieFaite(dans: dossier, nouveau: neuf) } }
+            let r = b.envoyer(duree: cadence.duree) { dossier, neuf in self?.file.async { self?.galerie?.copieFaite(dans: dossier, nouveau: neuf) } }
             let reste = b.nombreEnAttente
             let absent = !b.nasPresent
             self?.file.async {
