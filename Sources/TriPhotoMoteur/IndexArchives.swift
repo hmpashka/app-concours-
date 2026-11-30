@@ -893,9 +893,31 @@ public final class IndexeurArchives: @unchecked Sendable {
             }
         }
 
+        // Au fur et à mesure (HUGO 30/11/2026) : dès qu'un concours est entièrement lu, sa fiche part dans le dossier
+        // partagé, sans attendre la fin de l'année (des heures sur le NAS de la maison). Les dossiers sont lus
+        // concours par concours : quand on passe au suivant, le précédent est fini.
+        var concoursLu = ""
+        var concoursIncomplet = false
+        func deposerConcoursFini() {
+            defer { concoursLu = ""; concoursIncomplet = false }
+            guard !concoursLu.isEmpty, !concoursIncomplet, a.present, let partage = dossierPartage else { return }
+            index.vues(dejaVues, passe: passe)
+            dejaVues.removeAll()
+            p.fichesDeposees += PartageIndex.deposer(index, partage: partage, archive: a, nomDuMac: nomDuMac, seulement: concoursLu)
+            signaler(a, p)
+        }
+
         var pile: [String] = [""]
         while let rel = pile.popLast() {
             guard attendre(a, &p) else { return p }
+            let haut = rel.split(separator: "/").first.map(String.init) ?? ""
+            if haut != concoursLu {
+                deposerConcoursFini()
+                concoursLu = haut
+            }
+            let erreursAvant = p.erreurs
+            let incompletAvant = incomplet
+            defer { if p.erreurs != erreursAvant || incomplet != incompletAvant { concoursIncomplet = true } }
             let dossier = rel.isEmpty ? a.url : a.url.appendingPathComponent(rel, isDirectory: true)
             guard let contenu = try? fm.contentsOfDirectory(at: dossier, includingPropertiesForKeys: cles,
                                                             options: [.skipsHiddenFiles, .skipsPackageDescendants]) else {
@@ -982,6 +1004,7 @@ public final class IndexeurArchives: @unchecked Sendable {
             lire(aLire)
             if arrete { index.vues(dejaVues, passe: passe); return p }
         }
+        deposerConcoursFini()
         index.vues(dejaVues, passe: passe)
 
         // 3. Les photos qui n'existent plus sur le disque sortent de l'index (seulement après un tour complet,
@@ -1000,7 +1023,7 @@ public final class IndexeurArchives: @unchecked Sendable {
             }
             // fiches pour les autres Mac (seulement les concours qui ont changé)
             if let partage = dossierPartage {
-                p.fichesDeposees = PartageIndex.deposer(index, partage: partage, archive: a, nomDuMac: nomDuMac)
+                p.fichesDeposees += PartageIndex.deposer(index, partage: partage, archive: a, nomDuMac: nomDuMac)
             }
         }
         p.etape = .fini

@@ -74,12 +74,13 @@ public enum PartageIndex {
 
     /// Dépose (ou met à jour) la fiche de chaque concours de l'archive dont l'index a changé depuis la dernière fiche.
     /// Écrite sous un nom provisoire puis renommée : un autre Mac ne lit jamais une fiche à moitié écrite.
-    static func deposer(_ index: IndexArchives, partage: URL, archive a: ArchiveAnnee, nomDuMac: String) -> Int {
+    /// `seulement` : un seul concours (déposé dès que sa lecture est finie, sans attendre la fin de l'année).
+    static func deposer(_ index: IndexArchives, partage: URL, archive a: ArchiveAnnee, nomDuMac: String, seulement: String? = nil) -> Int {
         let fm = FileManager.default
         let d = dossier(partage, archive: a)
         do { try fm.createDirectory(at: d, withIntermediateDirectories: true) } catch { return 0 }
         var deposees = 0
-        for concours in index.concours(archive: a.id) {
+        for concours in seulement.map({ [$0] }) ?? index.concours(archive: a.id) {
             let signature = index.signaturePartage(archive: a.id, concours: concours)
             let fSig = fichierSignature(partage, archive: a, concours: concours)
             if (try? String(contentsOf: fSig, encoding: .utf8)) == signature { continue }
