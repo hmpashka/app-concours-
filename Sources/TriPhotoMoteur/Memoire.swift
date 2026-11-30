@@ -14,7 +14,11 @@ public struct CategorieMemoire: Identifiable, Hashable, Sendable {
     public var nom: String
     public var genre: Genre
     public var exemples: Int
-    public var prete: Bool { exemples >= Memoire.minimumExemples }
+    /// Parmi les exemples, les verticaux (appris à part des horizontaux, HUGO 30/11/2026).
+    public var verticales = 0
+    public var horizontales: Int { exemples - verticales }
+    /// Prête dans un sens au moins.
+    public var prete: Bool { horizontales >= Memoire.minimumExemples || verticales >= Memoire.minimumExemples }
 }
 
 /// Un exemple : une petite vignette (360 px) dans le dossier de sa catégorie.
@@ -90,13 +94,31 @@ public final class Memoire: @unchecked Sendable {
             .map(\.lastPathComponent)
         let autres = dossiers.filter { d in !Memoire.base.contains { $0.0 == d } }.sorted()
         return (Memoire.base.map(\.0) + autres).map { cle in
-            CategorieMemoire(cle: cle, nom: Memoire.nom(de: cle), genre: Memoire.genre(de: cle), exemples: compter(cle))
+            let n = compter(cle)
+            return CategorieMemoire(cle: cle, nom: Memoire.nom(de: cle), genre: Memoire.genre(de: cle), exemples: n.tout, verticales: n.verticales)
         }
     }
 
-    private func compter(_ cle: String) -> Int {
-        let l = (try? FileManager.default.contentsOfDirectory(atPath: dossier.appendingPathComponent(cle).path)) ?? []
-        return l.filter { Memoire.estVignette($0) }.count
+    /// Sens déjà lus (chemin → vertical) : l'en-tête de chaque vignette n'est lu qu'une fois.
+    private static var sens: [String: Bool] = [:]
+    private static let verrouSens = NSLock()
+
+    private func compter(_ cle: String) -> (tout: Int, verticales: Int) {
+        let d = dossier.appendingPathComponent(cle)
+        let l = ((try? FileManager.default.contentsOfDirectory(atPath: d.path)) ?? []).filter { Memoire.estVignette($0) }
+        var v = 0
+        for nom in l {
+            let chemin = d.appendingPathComponent(nom).path
+            Memoire.verrouSens.lock()
+            var vert = Memoire.sens[chemin]
+            Memoire.verrouSens.unlock()
+            if vert == nil, let lu = Reconnaissance.vertical(URL(fileURLWithPath: chemin)) {
+                vert = lu
+                Memoire.verrouSens.lock(); Memoire.sens[chemin] = lu; Memoire.verrouSens.unlock()
+            }
+            if vert == true { v += 1 }
+        }
+        return (l.count, v)
     }
 
     static func estVignette(_ nom: String) -> Bool {
@@ -368,11 +390,15 @@ extension Memoire {
 /// Reconnaissance par ressemblance : chaque photo est résumée par une « empreinte » (Vision, Apple), comparée à
 /// celles des exemples de la mémoire. Les 7 exemples les plus proches votent. Rien n'est appris en dehors des
 /// exemples : retirer un exemple suffit à corriger. Empreintes des exemples gardées sur ce Mac (pas dans iCloud).
+/// Verticales et horizontales apprennent CHACUNE DE LEUR CÔTÉ (HUGO 30/11/2026 : « trop d'erreurs hier ») : une photo
+/// verticale n'est comparée qu'aux exemples verticaux, et une catégorie n'est prête dans un sens qu'avec 20 exemples
+/// dans ce sens.
 final class Reconnaissance {
     private let memoire: Memoire
     private let cache: URL
-    private var exemples: [(cle: String, v: [Float])] = []
-    private var comptes: [String: Int] = [:]
+    private var exemples: [(cle: String, v: [Float], vertical: Bool)] = []
+    /// Nombre d'exemples par catégorie, pour les horizontales (false) et les verticales (true).
+    private var comptes: [Bool: [String: Int]] = [false: [:], true: [:]]
     private var signature = ""
     private var derniereLecture = Date.distantPast
     private var versionLue = -1
@@ -383,10 +409,27 @@ final class Reconnaissance {
     }
 
     /// Au moins une catégorie « scène » face à une autre, ou une catégorie « en plus », a ses 20 exemples.
-    var prete: Bool {
-        let scenes = comptes.filter { Memoire.genre(de: $0.key) == .scene && $0.value >= Memoire.minimumExemples }
-        let plus = comptes.filter { Memoire.genre(de: $0.key) == .enPlus && $0.value >= Memoire.minimumExemples }
-        return scenes.count >= 2 || (!plus.isEmpty && (comptes["bonne"] ?? 0) >= Memoire.minimumExemples)
+    /// (dans un sens au moins : horizontal ou vertical).
+    var prete: Bool { prete(vertical: false) || prete(vertical: true) }
+
+    func prete(vertical: Bool) -> Bool {
+        let c = comptes[vertical] ?? [:]
+        let scenes = c.filter { Memoire.genre(de: $0.key) == .scene && $0.value >= Memoire.minimumExemples }
+        let plus = c.filter { Memoire.genre(de: $0.key) == .enPlus && $0.value >= Memoire.minimumExemples }
+        return scenes.count >= 2 || (!plus.isEmpty && (c["bonne"] ?? 0) >= Memoire.minimumExemples)
+    }
+
+    /// Une image plus haute que large (rotation de l'appareil déjà appliquée).
+    static func vertical(_ im: CGImage) -> Bool { im.height > im.width }
+
+    /// Sens d'un fichier en lisant seulement son en-tête (taille + rotation EXIF), sans décoder l'image.
+    static func vertical(_ url: URL) -> Bool? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let p = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+              let w = (p[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+              let h = (p[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue else { return nil }
+        let o = (p[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
+        return (5...8).contains(o) ? w > h : h > w        // 5 à 8 : l'image est tournée d'un quart de tour
     }
 
     /// Relit la mémoire (toutes les 2 minutes, ou tout de suite après un changement fait sur ce Mac).
@@ -396,14 +439,18 @@ final class Reconnaissance {
         guard forcer || memoire.version != versionLue || Date().timeIntervalSince(derniereLecture) > 120 else { return false }
         derniereLecture = Date()
         versionLue = memoire.version
-        var l: [(cle: String, v: [Float])] = []
-        var c: [String: Int] = [:]
+        var l: [(cle: String, v: [Float], vertical: Bool)] = []
+        var c: [Bool: [String: Int]] = [false: [:], true: [:]]
         var sig: [String] = []
         for cat in memoire.categories() where memoire.reglage(cat.cle).detection {
             let ex = memoire.exemples(cat.cle).filter { !$0.dansLeNuage }
-            c[cat.cle] = ex.count
+            c[false]![cat.cle] = 0
+            c[true]![cat.cle] = 0
             for e in ex {
-                if let v = empreinteExemple(e) { l.append((cat.cle, v)) }
+                guard let v = empreinteExemple(e) else { continue }
+                let vert = Reconnaissance.vertical(e.url) ?? false
+                l.append((cat.cle, v, vert))
+                c[vert]![cat.cle, default: 0] += 1
             }
             sig.append("\(cat.cle):\(ex.count):\(ex.first?.nom ?? "")")
         }
@@ -454,13 +501,14 @@ final class Reconnaissance {
         return q.max() ?? -1
     }
 
-    func reconnaitre(_ v: [Float]) -> Reconnu {
+    /// `vertical` : sens de la photo regardée ; elle n'est comparée qu'aux exemples du même sens.
+    func reconnaitre(_ v: [Float], vertical: Bool) -> Reconnu {
         var r = Reconnu()
         guard !exemples.isEmpty else { return r }
-        // distances à tous les exemples (vectoriel, très rapide même pour des milliers d'exemples)
+        // distances aux exemples du même sens (vectoriel, très rapide même pour des milliers d'exemples)
         var d: [(cle: String, d: Float)] = []
         d.reserveCapacity(exemples.count)
-        for e in exemples where e.v.count == v.count {
+        for e in exemples where e.vertical == vertical && e.v.count == v.count {
             var x: Float = 0
             vDSP_distancesq(v, 1, e.v, 1, &x, vDSP_Length(v.count))
             d.append((e.cle, x.squareRoot()))
@@ -472,7 +520,7 @@ final class Reconnaissance {
             let t = p.values.reduce(0, +)
             return t > 0 ? p.mapValues { $0 / t } : [:]
         }
-        let pretes = Set(comptes.filter { $0.value >= Memoire.minimumExemples }.map(\.key))
+        let pretes = Set((comptes[vertical] ?? [:]).filter { $0.value >= Memoire.minimumExemples }.map(\.key))
         // scène : une seule, parmi les catégories de scène qui ont leurs 20 exemples
         let scenes = pretes.filter { Memoire.genre(de: $0) == .scene }
         if scenes.count >= 2, let m = vote(scenes).max(by: { $0.value < $1.value }), m.value >= 0.6 {
@@ -500,7 +548,7 @@ extension Memoire {
         for u in photos {
             let t0 = Date()
             var res = Reconnu()
-            if let im = Memoire.image(u, cote: 384), let v = Reconnaissance.empreinte(im) { res = r.reconnaitre(v) }
+            if let im = Memoire.image(u, cote: 384), let v = Reconnaissance.empreinte(im) { res = r.reconnaitre(v, vertical: Reconnaissance.vertical(im)) }
             let visage = Memoire.image(u, cote: 1024).map(Reconnaissance.qualiteVisage) ?? -1
             l.append((u, res, visage, Date().timeIntervalSince(t0)))
         }

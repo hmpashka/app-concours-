@@ -2019,7 +2019,7 @@ extension Moteur {
                     ?? copie.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
                 if let url {
                     if prete {
-                        if let im = Memoire.image(url, cote: 384), let v = Reconnaissance.empreinte(im) { res = r.reconnaitre(v) }
+                        if let im = Memoire.image(url, cote: 384), let v = Reconnaissance.empreinte(im) { res = r.reconnaitre(v, vertical: Reconnaissance.vertical(im)) }
                         texte = res.texte
                     }
                     if est99, let im = Memoire.image(url, cote: 1024) { visage = Reconnaissance.qualiteVisage(im) }

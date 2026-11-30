@@ -47,7 +47,8 @@ final class CacheVignettes {
 
 /// Une vignette de photo : la copie du serveur si elle existe, sinon l'original.
 /// Elle prend toujours exactement la place qu'on lui donne (jamais plus) : `entiere` montre la photo en entier
-/// (portrait ou paysage, sans rien couper), sinon elle remplit la case en coupant les bords.
+/// (portrait ou paysage, sans rien couper) sur fond transparent ; sinon aussi en entier, sur le fond de la case
+/// (HUGO 30/11/2026 : une photo verticale qui remplissait la case ne se voyait plus verticale).
 struct VignettePhoto: View {
     var chemins: [String]
     var cote = 320
@@ -65,7 +66,7 @@ struct VignettePhoto: View {
                     if entiere {
                         Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
                     } else {
-                        Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+                        Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
                     }
                 } else if introuvable {
                     Image(systemName: "photo.badge.exclamationmark").foregroundStyle(Theme.texteTresDiscret)
