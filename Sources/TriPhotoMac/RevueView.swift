@@ -121,6 +121,14 @@ struct RevueView: View {
         // au plus toutes les 3 s, sans perdre la photo regardée ni le choix fait dans la galerie.
         .onChange(of: moteur.resume.versionJournal) { _ in enDirect() }
         .background(raccourcis)
+        .surEchap {
+            // Échap : plein écran → zoom → photo en grand → choix, dans cet ordre
+            if etat.pleinEcran { basculerPleinEcran(); return true }
+            if zoom > 1 { zoom = 1; return true }
+            if !galerie { galerie = true; return true }
+            if !choix.isEmpty { choix = []; return true }
+            return false
+        }
         // Même fenêtre « Changer le code » partout (retours du 29/11)
         .sheet(isPresented: $changerCode) {
             ChangerCodeView(moteur: moteur, photos: cibles.map { photos[$0] }, source: "Revue", codePropose: nouveauCode) {

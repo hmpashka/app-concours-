@@ -166,6 +166,7 @@ struct Visionneuse: View {
         .background(Theme.fond)
         .foregroundStyle(Theme.texte)
         .background(touches)
+        .surEchap { fermer(); return true }
     }
 
     private func avancer(_ pas: Int) {
