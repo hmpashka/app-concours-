@@ -612,7 +612,9 @@ public final class Moteur: ObservableObject {
 
         do {
             // 1. Contrôle : photo mal transférée → mise de côté, à redemander au boîtier (nom d'origine).
-            guard let infos = TraitementPhoto.infos(url), !TraitementPhoto.estAbimee(url) else {
+            // contrôle et aperçu d'analyse en une seule lecture de la photo (30/11/2026)
+            let apercu = TraitementPhoto.controler(url)
+            guard let infos = TraitementPhoto.infos(url), apercu != nil else {
                 // Transfert lent (wifi du boîtier qui hésite) : le fichier a encore bougé il y a peu, il est peut-être
                 // en train d'arriver. On le reprend un peu plus tard au lieu de le déclarer abîmé trop tôt.
                 let modif = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
@@ -694,7 +696,7 @@ public final class Moteur: ObservableObject {
             if fiche.historique.isEmpty { fiche.noter("boîtier", fiche.code.isEmpty ? "sans code (code d'origine)" : "\(fiche.code) (code d'origine)") }
 
             // 2b. Photo de code (ciel, plafond) ? Elle n'est jamais envoyée : elle sert à recoder les photos d'avant.
-            if fiche.nettete == 0, let a = Analyse.analyser(url) {
+            if fiche.nettete == 0, let a = apercu.flatMap({ Analyse.analyser($0) }) ?? Analyse.analyser(url) {
                 fiche.nettete = a.nettete
                 fiche.scene = a.scene.rawValue
             }

@@ -55,23 +55,29 @@ enum TraitementPhoto {
 
     /// Photo mal transférée ? Fin de fichier JPEG absente, ou image impossible à décoder.
     /// Le décodage se fait en petit (vignette de 256 px) : rapide et sans charger la photo entière.
-    static func estAbimee(_ url: URL) -> Bool {
-        guard let h = try? FileHandle(forReadingFrom: url) else { return true }
+    static func estAbimee(_ url: URL) -> Bool { controler(url, cote: 256, redressee: false) == nil }
+
+    /// Contrôle d'une photo reçue ET aperçu pour l'analyse (sol, code, netteté), en UNE seule lecture
+    /// (analyse du 30/11/2026 : avant, la photo était décodée une fois pour le contrôle, une fois pour l'analyse).
+    /// nil : photo mal transférée (fin de fichier JPEG absente, ou image impossible à décoder).
+    /// Mêmes réglages de décodage que l'analyse (`Analyse.cote`, redressée) : résultats d'analyse identiques.
+    static func controler(_ url: URL, cote: Int = Analyse.cote, redressee: Bool = true) -> CGImage? {
+        guard let h = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? h.close() }
         let taille = (try? h.seekToEnd()) ?? 0
-        guard taille > 1024 else { return true }
+        guard taille > 1024 else { return nil }
         // Les deux derniers octets d'un JPEG complet sont FF D9 (parfois suivis de quelques octets de bourrage).
         try? h.seek(toOffset: taille - 32)
         let fin = (try? h.read(upToCount: 32)) ?? Data()
         let bytes = [UInt8](fin)
-        let finTrouvee = bytes.indices.dropLast().contains { bytes[$0] == 0xFF && bytes[$0 + 1] == 0xD9 }
-        if !finTrouvee { return true }
-        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
-              CGImageSourceGetStatus(src) == .statusComplete else { return true }
+        guard bytes.indices.dropLast().contains(where: { bytes[$0] == 0xFF && bytes[$0 + 1] == 0xD9 }) else { return nil }
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+              CGImageSourceGetStatus(src) == .statusComplete else { return nil }
         let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
-                                     kCGImageSourceThumbnailMaxPixelSize: 256,
-                                     kCGImageSourceShouldCache: false]
-        return CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) == nil
+                                     kCGImageSourceCreateThumbnailWithTransform: redressee,
+                                     kCGImageSourceThumbnailMaxPixelSize: cote,
+                                     kCGImageSourceShouldCacheImmediately: false]
+        return CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary)
     }
 
     // MARK: - Copie compressée (.cube)
