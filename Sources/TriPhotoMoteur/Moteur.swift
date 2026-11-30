@@ -218,8 +218,8 @@ public struct SerieAValider: Identifiable, Sendable {
 public final class Moteur: ObservableObject {
     public init() {}
 
-    @Published public private(set) var actif = false
-    @Published public private(set) var resume = ResumeMoteur()
+    @Published public internal(set) var actif = false
+    @Published public internal(set) var resume = ResumeMoteur()
 
     let file = DispatchQueue(label: "tri-photo.moteur", qos: .utility)
     let ouvriers: OperationQueue = {
@@ -565,7 +565,6 @@ public final class Moteur: ObservableObject {
 
         // Boîte d'envoi → NAS du stand (toutes les 2 s, à part : un NAS lent ou absent ne freine jamais le tri).
         if !pause { envoyerBoite(maintenant) }
-        }
 
         // Engagés terrain vus par le chrono (toutes les 10 s), galerie en ligne (liste complète toutes les minutes).
         if chrono != nil, maintenant.timeIntervalSince(dernierTerrain) >= 10 {

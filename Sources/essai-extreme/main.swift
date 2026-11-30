@@ -391,7 +391,8 @@ do {
     m.annulerSuppression(Array(ids))
     _ = attendre(20) { jpegs(b.tampon).count == l.count }
     m.viderTampon()
-    _ = attendre(30) { jpegs(b.importLR).count == l.count }
+    // les copies refaites passent par la boîte d'envoi (toutes les 2 s au plus) : on attend aussi le serveur
+    _ = attendre(30) { jpegs(b.importLR).count == l.count && jpegs(b.serveur, recursif: true).count == l.count }
     m.arreter()
     bilan("11. Tampon : suppression annulée puis vidage à la clôture", b, m, attendues: l.count, depart: l)
 }

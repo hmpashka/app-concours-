@@ -45,7 +45,7 @@ public final class BoiteEnvoi: @unchecked Sendable {
         if n.count > s.count, Array(n.prefix(s.count)) == s {
             for p in n.dropFirst(s.count) { u.appendPathComponent(p) }
         } else {
-            u.appendPathComponent("_ailleurs").appendPathComponent(nas.lastPathComponent)
+            u.appendPathComponent("_ailleurs"); u.appendPathComponent(nas.lastPathComponent)
         }
         return u
     }
