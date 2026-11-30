@@ -58,6 +58,7 @@ struct ADeciderView: View {
                             if selection.contains(i) { selection.remove(i) } else { selection.insert(i) }
                         })
         }
+        .toutChoisir { selection = Set(visibles.map(\.id)) }
     }
 
     @ViewBuilder

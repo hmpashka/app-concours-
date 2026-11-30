@@ -11,7 +11,7 @@ struct AideRaccourcisView: View {
 
     private static let aValider: [(String, String)] = [
         ("⏎", "Valider la série"), ("Échap", "Refuser : garder le code du photographe"),
-        ("7 35 ⏎", "Taper le code vite : #07_35 (ou un nom)"), ("Double-clic", "Photo en grand · ← → · Espace la coche"),
+        ("7 35 ⏎", "Taper le code vite : #07_35 (ou un nom)"), ("Double-clic", "Photo en grand · ← → · Espace la coche"), ("⌘A", "Tout choisir"),
     ]
     private static let revue: [(String, String)] = [
         ("← → ↑ ↓", "Se déplacer"), ("G · E · ⏎", "Galerie · une photo · ouvrir"), ("P", "Plein écran"),
@@ -21,7 +21,7 @@ struct AideRaccourcisView: View {
     ]
     private static let fenetreCode: [(String, String)] = [
         ("7 35 ⏎", "Nouveau code (ou un nom de cavalier / cheval)"), ("← → · Espace", "Avancer · cocher / décocher (hors du champ)"),
-        ("Échap", "Fermer sans rien changer"),
+        ("Échap", "Fermer sans rien changer"), ("⌘A (hors du champ)", "Toutes les photos cochées"),
     ]
 
     var body: some View {

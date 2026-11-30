@@ -44,6 +44,7 @@ struct MemoireView: View {
                         depart: d.id, choisie: { selection.contains($0) },
                         basculer: { if selection.contains($0) { selection.remove($0) } else { selection.insert($0) } })
         }
+        .toutChoisir { selection = Set(exemples.map(\.id)) }
     }
 
     // MARK: - Données

@@ -1150,7 +1150,7 @@ struct RevueView: View {
             Button("") { if etat.pleinEcran { basculerPleinEcran() }; galerie = true }.keyboardShortcut("g", modifiers: [])
             Button("") { galerie = false }.keyboardShortcut("e", modifiers: [])
             Button("") { if galerie { galerie = false } }.keyboardShortcut(.return, modifiers: [])
-            Button("") { if galerie { choix = Set(photos.map(\.id)) } }.keyboardShortcut("a", modifiers: .command)
+            Button("") { if galerie { choix = Set(photos.map(\.id)) } }.keyboardShortcut("a", modifiers: .command).disabled(saisieActive)
             Button("") {
                 if etat.pleinEcran { basculerPleinEcran() } else if !galerie { galerie = true } else { choix = [] }
             }.keyboardShortcut(.escape, modifiers: [])

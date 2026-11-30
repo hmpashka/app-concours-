@@ -72,6 +72,7 @@ struct AValiderView: View {
                         choisie: { Int64($0).map { selection.contains($0) } ?? false },
                         basculer: { if let id = Int64($0), serie?.photos.contains(where: { $0.id == id }) == true { basculer(id) } })
         }
+        .toutChoisir { if let s = serie { selection = Set(s.photos.map(\.id)) } }
     }
 
     // MARK: - Loupedeck CT
@@ -577,5 +578,6 @@ struct Liste00View: View {
                         choisie: { Int64($0).map { selection.contains($0) } ?? false },
                         basculer: { if let id = Int64($0) { if selection.contains(id) { selection.remove(id) } else { selection.insert(id) } } })
         }
+        .toutChoisir { selection = Set(moteur.resume.sans00.map(\.id)) }
     }
 }

@@ -138,6 +138,7 @@ struct ChangerCodeView: View {
             saisie = codePropose
             champ = true
         }
+        .toutChoisir { choix = Set(photos.map(\.id)) }
     }
 
     private func basculer(_ id: Int64) {
