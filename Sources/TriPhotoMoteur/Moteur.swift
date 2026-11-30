@@ -163,6 +163,9 @@ public struct ResumeMoteur {
     // Étape 5 : mémoire, détections, remises des prix
     public var detections = EtatDetections()
     public var remises = EtatRemises()
+    // Boîte d'envoi du NAS (analyse du 30/11/2026) : copies .cube qui attendent d'aller sur le NAS du stand.
+    public var copiesNASEnAttente = 0
+    public var erreurNAS = ""
 
     public init() {}
 }
@@ -274,6 +277,14 @@ public final class Moteur: ObservableObject {
     private var dernierSynchro: BoitierSynchro?
     private var boitiersSynchro: [String: BoitierSynchro] = [:]
     private var galerie: GalerieStand?
+    /// Boîte d'envoi du NAS (30/11/2026) : les copies .cube passent par le disque du Mac, le NAS ne bloque plus le tri.
+    private var boite: BoiteEnvoi?
+    private let envoiNAS = DispatchQueue(label: "tri-photo.envoi-nas", qos: .utility)
+    private var envoiNASEnCours = false
+    private var minuterieBoite: DispatchSourceTimer?
+    private var dernierEnvoiNAS = Date.distantPast
+    private var copiesNASEnAttente = 0
+    private var erreurNAS = ""
     /// Galerie en ligne : gardée après « Arrêter le tri » (les envois de nuit continuent tant que l'app est ouverte).
     private var enLigne: GalerieEnLigne?
     private var dernierEnLigne = Date.distantPast
@@ -325,6 +336,10 @@ public final class Moteur: ObservableObject {
             self.chrono = c.chrono.map { Chrono(config: $0) }
             self.suivi = c.travailLightroom.map { SuiviLightroom(dossier: $0) }
             self.galerie = c.galerie.flatMap { $0.adresse.isEmpty ? nil : GalerieStand(config: $0, racine: c.serveur) }
+            self.minuterieBoite?.cancel()
+            self.minuterieBoite = nil
+            self.boite = BoiteEnvoi(serveur: c.serveur, dossier: c.journal.deletingLastPathComponent())
+            self.dernierEnvoiNAS = .distantPast
             if let g = c.galerieEnLigne {
                 if let e = self.enLigne { e.regler(g) } else { self.enLigne = GalerieEnLigne(config: g) }
             } else {
@@ -354,8 +369,43 @@ public final class Moteur: ObservableObject {
             minuterie?.cancel()
             minuterie = nil
             config = nil
+            // Les copies qui attendent encore dans la boîte d'envoi continuent de partir vers le NAS tant que
+            // l'app est ouverte (fin de journée, NAS rebranché après l'arrêt du tri).
+            if boite != nil {
+                let t = DispatchSource.makeTimerSource(queue: file)
+                t.schedule(deadline: .now() + 2, repeating: 5.0, leeway: .seconds(1))
+                t.setEventHandler { [weak self] in
+                    guard let self else { return }
+                    if self.boite == nil || (self.copiesNASEnAttente == 0 && !self.envoiNASEnCours && self.dernierEnvoiNAS != .distantPast) {
+                        self.minuterieBoite?.cancel(); self.minuterieBoite = nil; return
+                    }
+                    self.envoyerBoite(Date())
+                }
+                minuterieBoite?.cancel()
+                minuterieBoite = t
+                t.resume()
+            }
         }
         DispatchQueue.main.async { self.actif = false }
+    }
+
+    /// Sur `file` : lance un envoi de la boîte vers le NAS (au plus un à la fois, toutes les 2 s au plus).
+    private func envoyerBoite(_ maintenant: Date) {
+        guard let b = boite, !envoiNASEnCours, maintenant.timeIntervalSince(dernierEnvoiNAS) >= 2 else { return }
+        envoiNASEnCours = true
+        dernierEnvoiNAS = maintenant
+        envoiNAS.async { [weak self] in
+            let r = b.envoyer(duree: 10) { dossier, neuf in self?.file.async { self?.galerie?.copieFaite(dans: dossier, nouveau: neuf) } }
+            let reste = b.nombreEnAttente
+            let absent = !b.nasPresent
+            self?.file.async {
+                guard let self else { return }
+                self.envoiNASEnCours = false
+                self.copiesNASEnAttente = reste
+                self.erreurNAS = r.erreur ?? (absent && reste > 0
+                    ? "NAS du stand absent : \(reste) copie\(reste > 1 ? "s" : "") attend\(reste > 1 ? "ent" : "") sur le Mac, envoi à son retour." : "")
+            }
+        }
     }
 
     /// Photos JPEG d'un dossier (sous-dossiers compris), comme le tri les voit. `toutCompter` : aussi celles des
@@ -388,7 +438,11 @@ public final class Moteur: ObservableObject {
         detections.waitUntilAllOperationsAreFinished()
         let galerieEnLigne = file.sync { enLigne }
         galerieEnLigne?.arreter()
+        envoiNAS.sync {}           // l'envoi en cours vers le NAS finit sa photo ; le reste attend dans la boîte
         file.sync {
+            minuterieBoite?.cancel()
+            minuterieBoite = nil
+            boite = nil
             journal = nil
             historique = nil
             enLigne = nil
@@ -487,6 +541,10 @@ public final class Moteur: ObservableObject {
         }
 
         if !pause { galerie?.peutEtre() }
+
+        // Boîte d'envoi → NAS du stand (toutes les 2 s, à part : un NAS lent ou absent ne freine jamais le tri).
+        if !pause { envoyerBoite(maintenant) }
+        }
 
         // Engagés terrain vus par le chrono (toutes les 10 s), galerie en ligne (liste complète toutes les minutes).
         if chrono != nil, maintenant.timeIntervalSince(dernierTerrain) >= 10 {
@@ -696,9 +754,8 @@ public final class Moteur: ObservableObject {
                 fiche.cheval = couple.cheval
             }
             let dossierServeur = Moteur.dossierServeur(pour: code, config: c)
-            guard FileManager.default.fileExists(atPath: c.serveur.path) else {
-                throw TraitementPhoto.Erreur.ecriture("serveur local introuvable (\(c.serveur.path))")
-            }
+            // NAS du stand absent : plus d'attente (30/11/2026). La copie attend dans la boîte d'envoi du Mac,
+            // l'original part quand même vers Lightroom.
 
             // 3. Renommage (une seule fois) : nom d'origine + -minute de prise de vue.
             //    Normalement aucun doublon n'est possible : s'il y en a un, la photo est mise de côté et
@@ -744,14 +801,17 @@ public final class Moteur: ObservableObject {
                 fiche.nom = nom
             }
 
-            // 4. Copie compressée avec le .cube vers le serveur local.
+            // 4. Copie compressée avec le .cube, déposée dans la boîte d'envoi du Mac ; l'envoyeur la pousse vers
+            //    le NAS du stand (et la galerie du stand est rafraîchie à son arrivée sur le NAS).
             let copie = dossierServeur.appendingPathComponent(fiche.nom)
-            let dossierNeuf = !FileManager.default.fileExists(atPath: dossierServeur.path)
-            try TraitementPhoto.fabriquerCopie(de: url, vers: copie, cote: c.cote, qualite: c.qualite, cube: c.cube,
-                                               copyright: code?.texte ?? infos.copyright, priseEXIF: infos.priseEXIF)
+            guard let boite = file.sync(execute: { self.boite }) else { throw TraitementPhoto.Erreur.ecriture("boîte d'envoi du NAS") }
+            let copyright = code?.texte ?? infos.copyright
+            try boite.ecrire(vers: copie) {
+                try TraitementPhoto.fabriquerCopie(de: url, vers: $0, cote: c.cote, qualite: c.qualite, cube: c.cube,
+                                                   copyright: copyright, priseEXIF: infos.priseEXIF)
+            }
             fiche.copie = copie.path
             fiche.etat = .copiee
-            galerie?.copieFaite(dans: dossierServeur, nouveau: dossierNeuf)
             let enregistrer = fiche
             file.sync { journal?.mettreAJour(enregistrer) }
 
@@ -925,6 +985,8 @@ public final class Moteur: ObservableObject {
         var alertes: String
         var synchro: Bool
         var historique: Int
+        var copiesNAS: Int
+        var erreurNAS: String
     }
 
     /// Le fichier existe-t-il encore ? Revérifié au plus toutes les 10 s par fichier (au lieu de chaque seconde).
@@ -941,7 +1003,8 @@ public final class Moteur: ObservableObject {
                                        pause: pause, message: message, chronoOK: chrono?.ok, passages: chrono?.passages.count ?? 0,
                                        galerie: galerie?.etat, enLigne: enLigne?.etat, detections: etatDetections,
                                        remises: etatRemises, terrain: terrain.count, alertes: alerteLightroom + "|" + alerteSauvegarde,
-                                       synchro: demandeSynchro != nil && maintenant < synchroJusqua, historique: historique?.liste.count ?? 0)
+                                       synchro: demandeSynchro != nil && maintenant < synchroJusqua, historique: historique?.liste.count ?? 0,
+                                       copiesNAS: copiesNASEnAttente, erreurNAS: erreurNAS)
         if !forcer, sig == signaturePubliee, maintenant.timeIntervalSince(dernierePublication) < 5 { return }
         signaturePubliee = sig
         dernierePublication = maintenant
@@ -1098,6 +1161,8 @@ public final class Moteur: ObservableObject {
         if !alerteSauvegarde.isEmpty { r.alertes.append(alerteSauvegarde) }
         if !alerteLightroom.isEmpty { r.alertes.append(alerteLightroom) }
         r.alerteLightroom = alerteLightroom
+        r.copiesNASEnAttente = copiesNASEnAttente
+        r.erreurNAS = erreurNAS
         r.historiqueCodes = Array((historique?.liste ?? []).suffix(60).reversed())
         // tableau des épreuves : refait quand des photos ou des passages arrivent, sinon toutes les 10 s
         let cleEpreuves = "\(j.version)|\(chrono?.passages.count ?? -1)"
@@ -1348,10 +1413,12 @@ public final class Moteur: ObservableObject {
                 guard let infos = TraitementPhoto.infos(nouvelle) else { throw TraitementPhoto.Erreur.illisible(nouvelle.lastPathComponent) }
                 // La photo garde le code de la première : celui validé par HUGO s'il y en a un, sinon celui du boîtier.
                 let code = CodePassage.lire(premiere.codeFinal) ?? CodePassage.lire(premiere.code) ?? CodePassage.lire(infos.copyright)
-                if !premiere.copie.isEmpty, fm.fileExists(atPath: c.serveur.path) {
-                    try TraitementPhoto.fabriquerCopie(de: nouvelle, vers: URL(fileURLWithPath: premiere.copie), cote: c.cote,
-                                                       qualite: c.qualite, cube: c.cube,
-                                                       copyright: code?.texte ?? infos.copyright, priseEXIF: infos.priseEXIF)
+                if !premiere.copie.isEmpty, let b = self.boite {
+                    try b.ecrire(vers: URL(fileURLWithPath: premiere.copie)) {
+                        try TraitementPhoto.fabriquerCopie(de: nouvelle, vers: $0, cote: c.cote,
+                                                           qualite: c.qualite, cube: c.cube,
+                                                           copyright: code?.texte ?? infos.copyright, priseEXIF: infos.priseEXIF)
+                    }
                 }
                 // la nouvelle version est d'abord écrite à côté, puis l'ancienne part à la corbeille
                 let provisoire = cible.deletingLastPathComponent().appendingPathComponent(".remplacement-\(cible.lastPathComponent)")
@@ -1499,8 +1566,7 @@ public final class Moteur: ObservableObject {
             var n = 0
             for id in ids {
                 guard var f = j.fiche(id: id), [.copiee, .tampon, .envoyee].contains(f.etat) else { continue }
-                if !f.copie.isEmpty {
-                    try? FileManager.default.removeItem(atPath: f.copie)
+                if !f.copie.isEmpty, self.boite?.retirer(f.copie) == true {
                     self.galerie?.copieFaite(dans: URL(fileURLWithPath: f.copie).deletingLastPathComponent(), nouveau: false)
                 }
                 var place = ""
@@ -1544,11 +1610,11 @@ public final class Moteur: ObservableObject {
                 let original = URL(fileURLWithPath: f.chemin)
                 let code = CodePassage.lire(f.codeRetenu)
                 let copie = Moteur.dossierCopie(f, code: code, config: c).appendingPathComponent(f.nom)
-                if fm.fileExists(atPath: c.serveur.path), let infos = TraitementPhoto.infos(original) {
-                    let neuf = !fm.fileExists(atPath: copie.deletingLastPathComponent().path)
-                    try? TraitementPhoto.fabriquerCopie(de: original, vers: copie, cote: c.cote, qualite: c.qualite, cube: c.cube,
-                                                        copyright: code?.texte ?? infos.copyright, priseEXIF: infos.priseEXIF)
-                    self.galerie?.copieFaite(dans: copie.deletingLastPathComponent(), nouveau: neuf)
+                if let b = self.boite, let infos = TraitementPhoto.infos(original),
+                   (try? b.ecrire(vers: copie) {
+                       try TraitementPhoto.fabriquerCopie(de: original, vers: $0, cote: c.cote, qualite: c.qualite, cube: c.cube,
+                                                          copyright: code?.texte ?? infos.copyright, priseEXIF: infos.priseEXIF)
+                   }) != nil {
                     f.copie = copie.path
                 }
                 f.retirer(Moteur.supprimeeApp)
@@ -1719,7 +1785,9 @@ public final class Moteur: ObservableObject {
             // changements de code étaient perdus. La copie du serveur suffit pour suivre : elle change de dossier et
             // reçoit le nouveau code (sans recompression). Seul l'original reste avec l'ancien code.
             let fm = FileManager.default
-            guard !f.copie.isEmpty, fm.fileExists(atPath: f.copie), fm.fileExists(atPath: c.serveur.path) else {
+            let b = file.sync { boite }
+            let lisible = b?.lisible(f.copie) ?? f.copie
+            guard let b, !f.copie.isEmpty, fm.fileExists(atPath: lisible) else {
                 noterSeulement("original introuvable (ni à sa place, ni dans le dossier de travail de Lightroom) et pas de copie sur le serveur : rien n'a pu être refait")
                 return
             }
@@ -1727,15 +1795,14 @@ public final class Moteur: ObservableObject {
             let ancienne = URL(fileURLWithPath: f.copie)
             let dossier = Moteur.dossierCopie(f, code: code, config: c)
             let nouvelle = dossier.appendingPathComponent(ancienne.lastPathComponent)
-            let neuf = !fm.fileExists(atPath: dossier.path)
             do {
-                try fm.createDirectory(at: dossier, withIntermediateDirectories: true)
-                try TraitementPhoto.copierAvecIPTC(de: ancienne, vers: nouvelle, motsCles: [], codeOrigine: f.code, copyright: code.texte)
-                if ancienne.path != nouvelle.path {
-                    try? fm.removeItem(at: ancienne)
+                // la copie recodée passe par la boîte d'envoi, comme une nouvelle (le NAS peut être absent)
+                try b.ecrire(vers: nouvelle) {
+                    try TraitementPhoto.copierAvecIPTC(de: URL(fileURLWithPath: lisible), vers: $0, motsCles: [], codeOrigine: f.code, copyright: code.texte)
+                }
+                if ancienne.path != nouvelle.path, b.retirer(ancienne.path) {
                     galerie?.copieFaite(dans: ancienne.deletingLastPathComponent(), nouveau: false)
                 }
-                galerie?.copieFaite(dans: dossier, nouveau: neuf)
                 f.copie = nouvelle.path
                 noterSeulement("copie du serveur recodée et rangée dans la bonne épreuve ; original introuvable (Lightroom l'a rangé ailleurs que le dossier de travail réglé) : l'original garde l'ancien code")
             } catch {
@@ -1744,9 +1811,10 @@ public final class Moteur: ObservableObject {
             file.sync { dernierEnLigne = .distantPast }
             return
         }
-        guard FileManager.default.fileExists(atPath: c.serveur.path) else {
-            // serveur débranché : surtout ne pas recréer son dossier en local (il cacherait le vrai au retour)
-            noterSeulement("serveur local introuvable (\(c.serveur.path)) : copie et original pas refaits")
+        // NAS du stand absent : la nouvelle copie attend dans la boîte d'envoi du Mac (30/11/2026), rien n'est écrit
+        // dans un faux dossier du NAS.
+        guard let boite = file.sync(execute: { self.boite }) else {
+            noterSeulement("concours arrêté : copie et original pas refaits")
             return
         }
         // Le code est noté dans le journal quoi qu'il arrive ensuite (essai du 29/11 : on ne doit jamais avoir
@@ -1756,16 +1824,15 @@ public final class Moteur: ObservableObject {
         if let couple = c.concours?.couple(pour: code) { f.cavalier = couple.cavalier; f.cheval = couple.cheval } else { f.cavalier = ""; f.cheval = "" }
         var problemes: [String] = []
         let nouvelle = Moteur.dossierCopie(f, code: code, config: c).appendingPathComponent(f.nom)
-        let dossierNeuf = !FileManager.default.fileExists(atPath: nouvelle.deletingLastPathComponent().path)
         if let infos = TraitementPhoto.infos(original) {
             do {
-                try TraitementPhoto.fabriquerCopie(de: original, vers: nouvelle, cote: c.cote, qualite: c.qualite, cube: c.cube,
-                                                   copyright: code.texte, priseEXIF: infos.priseEXIF)
-                if !ancienne.isEmpty, ancienne != nouvelle.path {
-                    try? FileManager.default.removeItem(atPath: ancienne)
+                try boite.ecrire(vers: nouvelle) {
+                    try TraitementPhoto.fabriquerCopie(de: original, vers: $0, cote: c.cote, qualite: c.qualite, cube: c.cube,
+                                                       copyright: code.texte, priseEXIF: infos.priseEXIF)
+                }
+                if !ancienne.isEmpty, ancienne != nouvelle.path, boite.retirer(ancienne) {
                     galerie?.copieFaite(dans: URL(fileURLWithPath: ancienne).deletingLastPathComponent(), nouveau: false)
                 }
-                galerie?.copieFaite(dans: nouvelle.deletingLastPathComponent(), nouveau: dossierNeuf)
                 f.copie = nouvelle.path
             } catch {
                 problemes.append("copie du serveur pas refaite (\(error.localizedDescription))")
@@ -1829,8 +1896,7 @@ public final class Moteur: ObservableObject {
         var retirees = 0
         for nom in constat.disparues {
             guard var f = j.ficheEnvoyee(nom: nom) else { continue }
-            if !f.copie.isEmpty {
-                try? FileManager.default.removeItem(atPath: f.copie)
+            if !f.copie.isEmpty, boite?.retirer(f.copie) == true {
                 galerie?.copieFaite(dans: URL(fileURLWithPath: f.copie).deletingLastPathComponent(), nouveau: false)
             }
             f.etat = .retiree
@@ -1865,7 +1931,7 @@ extension Moteur {
             let photographe = boitiersSynchro[f.boitier]?.photographe ?? ""
             let auteur = photographe.isEmpty ? g.auteurParDefaut : photographe
             return PhotoEnLigne(nom: nom, signature: "\(f.copie)|\(f.codeRetenu)|\(auteur)", original: f.chemin,
-                                copie: f.copie, copyright: f.codeRetenu, auteur: auteur)
+                                copie: boite?.lisible(f.copie) ?? f.copie, copyright: f.codeRetenu, auteur: auteur)
         }
     }
 
@@ -2074,7 +2140,8 @@ extension Moteur {
             var res = Reconnu()
             var visage = -1.0
             if prete || est99 {
-                let copie = f.copie.isEmpty ? nil : URL(fileURLWithPath: f.copie)
+                let lisible = file.sync { boite?.lisible(f.copie) } ?? f.copie
+                let copie = f.copie.isEmpty ? nil : URL(fileURLWithPath: lisible)
                 let url = Moteur.trouverOriginal(f, travail: travail)
                     ?? copie.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
                 if let url {
@@ -2176,6 +2243,7 @@ extension Moteur {
         guard !travail.isEmpty else { return }
         etatRemises.enCours = travail.map(\.dossier)
         let racine = rc.dossier
+        let b = boite
         detections.addOperation { [weak self] in
             var copiees: [(String, String)] = []
             var erreur = ""
@@ -2186,7 +2254,7 @@ extension Moteur {
                     try fm.createDirectory(at: d, withIntermediateDirectories: true)
                     for f in t.photos {
                         let cible = d.appendingPathComponent(f.nom)
-                        if !fm.fileExists(atPath: cible.path) { try fm.copyItem(at: URL(fileURLWithPath: f.copie), to: cible) }
+                        if !fm.fileExists(atPath: cible.path) { try fm.copyItem(at: URL(fileURLWithPath: b?.lisible(f.copie) ?? f.copie), to: cible) }
                         copiees.append((t.dossier, f.nom))
                     }
                 } catch {
@@ -2296,22 +2364,28 @@ extension Moteur {
     /// Sur `file` : la copie passe dans « _À décider » (la galerie de l'épreuve est rafraîchie pour qu'elle en sorte).
     private func mettreEnAttente(_ f: inout FichePhoto, config c: ConfigMoteur, journal j: Journal, pourquoi: String) {
         let fm = FileManager.default
-        guard fm.fileExists(atPath: c.serveur.path) else { return }     // serveur débranché : on ne touche à rien
         let code = CodePassage.lire(f.codeRetenu)
         let dossier = Moteur.dossierAttente(pour: code, config: c)
         let ancienne = f.copie
-        if !ancienne.isEmpty, fm.fileExists(atPath: ancienne) {
-            let cible = dossier.appendingPathComponent(URL(fileURLWithPath: ancienne).lastPathComponent)
-            do {
-                try fm.createDirectory(at: dossier, withIntermediateDirectories: true)
-                if fm.fileExists(atPath: cible.path) { try fm.removeItem(at: cible) }
-                try fm.moveItem(atPath: ancienne, toPath: cible.path)
-            } catch {
-                message = "\(f.nom) : mise de côté impossible (\(error.localizedDescription))"
-                return
+        // copie encore dans la boîte d'envoi : elle change de place sur le Mac, le NAS ne la verra jamais dans l'épreuve
+        let cibleBoite = dossier.appendingPathComponent(URL(fileURLWithPath: ancienne).lastPathComponent)
+        if !ancienne.isEmpty, boite?.deplacer(de: ancienne, vers: cibleBoite) == true {
+            f.copie = cibleBoite.path
+        } else {
+            guard fm.fileExists(atPath: c.serveur.path) else { return }     // serveur débranché : on ne touche à rien
+            if !ancienne.isEmpty, fm.fileExists(atPath: ancienne) {
+                let cible = dossier.appendingPathComponent(URL(fileURLWithPath: ancienne).lastPathComponent)
+                do {
+                    try fm.createDirectory(at: dossier, withIntermediateDirectories: true)
+                    if fm.fileExists(atPath: cible.path) { try fm.removeItem(at: cible) }
+                    try fm.moveItem(atPath: ancienne, toPath: cible.path)
+                } catch {
+                    message = "\(f.nom) : mise de côté impossible (\(error.localizedDescription))"
+                    return
+                }
+                galerie?.copieFaite(dans: URL(fileURLWithPath: ancienne).deletingLastPathComponent(), nouveau: false)
+                f.copie = cible.path
             }
-            galerie?.copieFaite(dans: URL(fileURLWithPath: ancienne).deletingLastPathComponent(), nouveau: false)
-            f.copie = cible.path
         }
         f.marquer(Moteur.aDecider)
         f.noter("Mémoire", "\(pourquoi) : mise de côté dans « \(Moteur.dossierADecider) » en attendant ta décision")
@@ -2328,7 +2402,11 @@ extension Moteur {
                 guard var f = j.fiche(id: id), f.a(Moteur.aDecider) else { continue }
                 f.retirer(Moteur.aDecider)
                 f.marquer(Moteur.decisionPrise)
-                if !f.copie.isEmpty, fm.fileExists(atPath: f.copie), fm.fileExists(atPath: c.serveur.path) {
+                let dansEpreuve = Moteur.dossierServeur(pour: CodePassage.lire(f.codeRetenu), config: c)
+                    .appendingPathComponent(URL(fileURLWithPath: f.copie).lastPathComponent)
+                if !f.copie.isEmpty, self.boite?.deplacer(de: f.copie, vers: dansEpreuve) == true {
+                    f.copie = dansEpreuve.path          // encore dans la boîte d'envoi : remise dans son épreuve sur le Mac
+                } else if !f.copie.isEmpty, fm.fileExists(atPath: f.copie), fm.fileExists(atPath: c.serveur.path) {
                     let dossier = Moteur.dossierServeur(pour: CodePassage.lire(f.codeRetenu), config: c)
                     let neuf = !fm.fileExists(atPath: dossier.path)
                     let cible = dossier.appendingPathComponent(URL(fileURLWithPath: f.copie).lastPathComponent)

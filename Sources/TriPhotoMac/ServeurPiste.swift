@@ -482,7 +482,7 @@ final class ServeurPiste: ObservableObject {
         if let ch = r.chrono { st.voyants.append(.init(nom: "Chrono", ok: ch.ok, detail: ch.erreur)) }
         let nas = reg.dossierServeurLocal
         st.voyants.append(.init(nom: "NAS", ok: nas.isEmpty ? false : nasPresent(),
-                                detail: nas.isEmpty ? "pas réglé" : ""))
+                                detail: nas.isEmpty ? "pas réglé" : (r.copiesNASEnAttente > 0 ? "\(r.copiesNASEnAttente) copies en attente sur le Mac" : "")))
         st.voyants.append(.init(nom: "Lightroom", ok: r.alerteLightroom.isEmpty, detail: r.alerteLightroom))
         if let g = r.galerie { st.voyants.append(.init(nom: "Galerie", ok: g.ok, detail: g.message)) }
         if let g = r.galerieEnLigne { st.voyants.append(.init(nom: "En ligne", ok: g.ok, detail: g.message)) }

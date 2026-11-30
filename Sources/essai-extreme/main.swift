@@ -163,7 +163,9 @@ func lot(_ debut: Int, _ n: Int) -> [URL] { Array(sources[debut..<min(debut + n,
 func fini(_ b: Bac, _ m: Moteur, _ n: Int, tampon: Bool = false, secondes: Double = 240) -> Bool {
     attendre(secondes) {
         let r = m.resume
-        return jpegs(b.reception).isEmpty && (jpegs(b.importLR).count + (tampon ? jpegs(b.tampon).count : 0)
+        // les copies .cube passent par la boîte d'envoi du Mac (30/11/2026) : fini quand elle est vide
+        return jpegs(b.reception).isEmpty && jpegs(b.racine.appendingPathComponent("Boîte d'envoi NAS"), recursif: true).isEmpty
+            && (jpegs(b.importLR).count + (tampon ? jpegs(b.tampon).count : 0)
                                                 + jpegs(b.travail, recursif: true).count + r.aRenvoyer.count + r.doublons.count) >= n
     }
 }
@@ -241,13 +243,16 @@ do {
     _ = attendre(30) { jpegs(b.importLR).count >= 5 }
     let cache = b.racine.appendingPathComponent("serveur-debranche")
     try? fm.moveItem(at: b.serveur, to: cache)
-    _ = attendre(20) { m.resume.enErreur > 0 }
-    let erreursVues = m.resume.enErreur
+    // Depuis le 30/11/2026, le NAS absent ne bloque plus Lightroom : les originaux continuent d'arriver.
+    let avant = jpegs(b.importLR).count
+    let lightroomContinue = attendre(30) { jpegs(b.importLR).count >= min(l.count, avant + 5) }
+    let serveurRecree = fm.fileExists(atPath: b.serveur.path)
     try? fm.moveItem(at: cache, to: b.serveur)
     _ = fini(b, m, l.count, secondes: 180)
-    _ = attendre(30) { m.resume.enErreur == 0 }
     m.arreter()
-    bilan("4. Serveur débranché puis rebranché (\(erreursVues) photos en attente pendant la coupure)", b, m, attendues: l.count, depart: l)
+    noter("4a. NAS débranché : Lightroom continue de recevoir", lightroomContinue && !serveurRecree,
+          serveurRecree ? "un faux dossier du NAS a été créé sur le Mac" : "\(jpegs(b.importLR).count - avant) originaux reçus pendant la coupure")
+    bilan("4. Serveur débranché puis rebranché (copies parties à son retour)", b, m, attendues: l.count, depart: l)
 }
 
 // MARK: 5. Reprise après plantage : dépôt pour Lightroom fait, retrait de la réception impossible

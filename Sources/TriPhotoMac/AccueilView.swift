@@ -194,8 +194,13 @@ struct AccueilView: View {
                 Voyant(texte: court ? "Chrono" : etat.texteChronos, etat: r.chrono?.ok, aide: r.chrono?.erreur ?? "")
             }
             let nas = etat.reglages.dossierServeurLocal
-            Voyant(texte: court ? "NAS" : "NAS du stand", etat: nas.isEmpty ? false : etat.nasPresent,
-                   aide: nas.isEmpty ? "Pas réglé" : nas)
+            // Boîte d'envoi (30/11/2026) : les copies attendent sur le Mac quand le NAS est absent ou lent.
+            let attente = r.copiesNASEnAttente
+            Voyant(texte: (court ? "NAS" : "NAS du stand") + (attente > 20 ? " · \(attente) en attente" : ""),
+                   etat: nas.isEmpty ? false : (attente > 20 && etat.nasPresent == true ? nil : etat.nasPresent),
+                   aide: nas.isEmpty ? "Pas réglé"
+                       : [nas, r.erreurNAS, attente > 0 ? "\(attente) copie(s) sur le Mac, en route vers le NAS. Le tri et Lightroom continuent." : ""]
+                           .filter { !$0.isEmpty }.joined(separator: "\n"))
             if let g = r.galerie { Voyant(texte: court ? "Stand" : "Galerie du stand", etat: g.ok, aide: g.message) }
             Voyant(texte: court ? "LR" : "Lightroom", etat: r.alerteLightroom.isEmpty, aide: r.alerteLightroom.isEmpty ? "Les photos sont bien retrouvées dans le dossier de travail." : r.alerteLightroom)
             if let g = r.galerieEnLigne { Voyant(texte: court ? "En ligne" : "Galerie en ligne", etat: g.ok, aide: g.message) }
