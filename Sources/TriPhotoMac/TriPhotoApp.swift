@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TriPhotoMoteur
 import UserNotifications
 
 @main
@@ -119,6 +120,11 @@ struct MenusTriPhoto: Commands {
         CommandGroup(replacing: .help) {
             Button("Raccourcis clavier…") { etat.aideRaccourcis = true }
                 .raccourci(raccourcis[.aide])
+            Button("Journal technique du concours…") {
+                // le fichier du jour dans le Finder : à ouvrir, ou à m'envoyer après le week-end
+                let l = JournalTechnique.partage.fichiers()
+                if l.isEmpty { NSWorkspace.shared.open(Stockage.dossier) } else { NSWorkspace.shared.activateFileViewerSelecting(l) }
+            }
             Divider()
             Text("Groom Pix \(VersionApp.texte)")
         }

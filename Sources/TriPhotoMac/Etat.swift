@@ -170,6 +170,8 @@ final class Etat: ObservableObject {
     }
 
     init() {
+        JournalTechnique.partage.regler(dossier: Stockage.dossier)
+        JournalTechnique.partage.noter("App", "Groom Pix \(VersionApp.texte) ouverte")
         let r = Stockage.lire(ReglagesConcours.self, nom: "reglages.json") ?? ReglagesConcours()
         reglages = r
         memoire = Memoire(dossier: Etat.dossierMemoire(r))

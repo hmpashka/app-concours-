@@ -143,6 +143,10 @@ final class ServeurPiste: ObservableObject {
             let avant = connectes[i].version
             connectes[i].version = version
             connectes[i].canal.envoyer(.mac(version: LienPiste.version, app: VersionApp.texte))
+            if avant != version {
+                JournalTechnique.partage.noter("iPhone", "\(nom.isEmpty ? "?" : nom) · \(appareil) · lien v\(version)"
+                                               + (connectes[i].avertissement.map { " · \($0)" } ?? ""))
+            }
             if avant != version, let a = connectes[i].avertissement {
                 Notifieur.partage.signaler(.erreur, titre: "iPhone à mettre à jour · \(nom.isEmpty ? appareil : nom)", texte: a)
             }

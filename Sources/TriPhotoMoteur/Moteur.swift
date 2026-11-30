@@ -339,6 +339,8 @@ public final class Moteur: ObservableObject {
             self.minuterieBoite?.cancel()
             self.minuterieBoite = nil
             self.boite = BoiteEnvoi(serveur: c.serveur, dossier: c.journal.deletingLastPathComponent())
+            JournalTechnique.partage.regler(dossier: c.journal.deletingLastPathComponent())
+            JournalTechnique.partage.noter("Tri", "démarré · réception \(c.reception.path) · NAS \(c.serveur.path)")
             self.dernierEnvoiNAS = .distantPast
             if let g = c.galerieEnLigne {
                 if let e = self.enLigne { e.regler(g) } else { self.enLigne = GalerieEnLigne(config: g) }
@@ -365,6 +367,7 @@ public final class Moteur: ObservableObject {
 
     /// Arrête la surveillance. Les photos en cours de traitement finissent proprement.
     public func arreter() {
+        JournalTechnique.partage.noter("Tri", "arrêté")
         file.sync {
             minuterie?.cancel()
             minuterie = nil
@@ -387,6 +390,21 @@ public final class Moteur: ObservableObject {
             }
         }
         DispatchQueue.main.async { self.actif = false }
+    }
+
+    /// Sur `file` : note dans le journal technique ce qui a changé (NAS, chrono, Lightroom, galeries, pause, erreurs).
+    private func noterChangements(_ maintenant: Date) {
+        let jt = JournalTechnique.partage
+        jt.suivre("Pause", pause ? "envois en pause" : "", normal: "reprise")
+        jt.suivre("NAS", erreurNAS, normal: "OK, plus rien en attente")
+        if let ch = chrono {
+            jt.suivre("Chrono", ch.ok == false ? "injoignable" : (ch.ok == true ? "" : "pas encore joint"), normal: "OK")
+        }
+        jt.suivre("Lightroom", alerteLightroom)
+        jt.suivre("Sauvegarde", alerteSauvegarde)
+        if let g = galerie?.etat { jt.suivre("Galerie du stand", g.ok == false ? g.message : "") }
+        if let g = enLigne?.etat { jt.suivre("Galerie en ligne", g.ok == false ? g.message : "") }
+        jt.suivre("Message", message, normal: "—")
     }
 
     /// Sur `file` : lance un envoi de la boîte vers le NAS (au plus un à la fois, toutes les 2 s au plus).
@@ -838,6 +856,7 @@ public final class Moteur: ObservableObject {
         } catch {
             fiche.etat = .erreur
             let texte = error.localizedDescription
+            JournalTechnique.partage.noter("Photo", "\(fiche.origine) : \(texte)")
             if fiche.erreur != Moteur.doublonAccepte { fiche.erreur = texte }   // un doublon accepté le reste
             let f = fiche
             file.sync {
@@ -1005,6 +1024,7 @@ public final class Moteur: ObservableObject {
                                        remises: etatRemises, terrain: terrain.count, alertes: alerteLightroom + "|" + alerteSauvegarde,
                                        synchro: demandeSynchro != nil && maintenant < synchroJusqua, historique: historique?.liste.count ?? 0,
                                        copiesNAS: copiesNASEnAttente, erreurNAS: erreurNAS)
+        if sig != signaturePubliee { noterChangements(maintenant) }
         if !forcer, sig == signaturePubliee, maintenant.timeIntervalSince(dernierePublication) < 5 { return }
         signaturePubliee = sig
         dernierePublication = maintenant
