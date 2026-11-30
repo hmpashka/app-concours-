@@ -66,23 +66,23 @@ extension Etat {
         return configGalerieFTP(obligatoire: true)
     }
 
-    /// Dossier du concours dans la galerie (HUGO 26/11) : « CODE_NOM », le code = aa-mm-jj du dernier jour du
-    /// concours (comme les fichiers d'attribution et les dossiers du NAS), le nom = celui des réglages, sinon celui
-    /// du concours. « 26-11-29_LAMOTTE INDOOR ».
+    /// Dossier du concours dans la galerie (HUGO 30/11/2026) : « AUTOCODE_NOM », le mot AUTOCODE tel quel, le nom =
+    /// celui des réglages, sinon celui du concours (majuscules, sans accent). « AUTOCODE_LAMOTTE INDOOR ».
     var dossierConcoursGalerie: String {
-        Etat.nomDossierGalerie(nom: reglages.nomDossierGalerie.isEmpty ? nomConcoursFichier : reglages.nomDossierGalerie,
-                               dernierJour: finConcours)
+        Etat.nomDossierGalerie(nom: reglages.nomDossierGalerie.isEmpty ? nomConcoursFichier : reglages.nomDossierGalerie)
     }
 
-    static func nomDossierGalerie(nom: String, dernierJour: Date) -> String {
-        (FichierEngages.nomFichier(concours: nom, dernierJour: dernierJour) as NSString).deletingPathExtension
+    static let prefixeGalerie = "AUTOCODE_"
+
+    static func nomDossierGalerie(nom: String) -> String {
+        prefixeGalerie + (FichierEngages.nomFichier(concours: nom, dernierJour: nil) as NSString).deletingPathExtension
     }
 
     /// Un fichier d'état par dossier de concours : le dossier change (nom modifié) → tout repart dans le nouveau
     /// dossier, rien n'est supprimé dans l'ancien.
     static func suffixeEtat(_ sous: String) -> String { sous.isEmpty ? "" : "--" + NomDossier.nettoyer(sous) }
 
-    /// « /www/album » + « 26-11-29_LAMOTTE » → « /www/album/26-11-29_LAMOTTE » (vide : le dossier du concours seul).
+    /// « /www/album » + « AUTOCODE_LAMOTTE » → « /www/album/AUTOCODE_LAMOTTE » (vide : le dossier du concours seul).
     static func joindre(_ racine: String, _ sous: String) -> String {
         let r = racine.trimmingCharacters(in: .whitespaces)
         guard !sous.isEmpty else { return r }

@@ -658,13 +658,13 @@ struct ReglagesView: View {
             .pickerStyle(.segmented).labelsHidden().frame(width: 320)
         }
         Ligne("Dossier du concours") {
-            Text(FichierEngages.nomFichier(concours: "", dernierJour: etat.finConcours).prefix(9))
+            Text(Etat.prefixeGalerie)
                 .font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.texteDiscret)
             TextField(etat.nomConcoursFichier.isEmpty ? "nom au choix" : "vide : « \(etat.nomConcoursFichier) »",
                       text: $etat.reglages.nomDossierGalerie)
                 .textFieldStyle(.roundedBorder).frame(width: 260)
         }
-        Text("Les photos du concours vont dans le dossier « \(etat.dossierConcoursGalerie) » \(versDossier ? "(créé dans le dossier choisi ci-dessous)" : "(créé dans le dossier distant)"). Le début = la date du dernier jour du concours (aa-mm-jj), comme les fichiers d'attribution. Le nom des photos ne change pas. Si ce nom change en cours de concours, les photos repartent dans le nouveau dossier ; l'ancien n'est pas touché.")
+        Text("Les photos du concours vont dans le dossier « \(etat.dossierConcoursGalerie) » \(versDossier ? "(créé dans le dossier choisi ci-dessous)" : "(créé dans le dossier distant)"). Le début est toujours « AUTOCODE_ », puis le nom choisi (en majuscules, sans accent). Le nom des photos ne change pas. Si ce nom change en cours de concours, les photos repartent dans le nouveau dossier ; l'ancien n'est pas touché.")
             .font(.system(size: 11)).foregroundStyle(Theme.texteTresDiscret)
         if versDossier {
             ChoixChemin(titre: "Dossier de la galerie",
