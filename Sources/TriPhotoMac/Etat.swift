@@ -43,6 +43,10 @@ final class Etat: ObservableObject {
         didSet {
             guard reglages != oldValue else { return }
             Stockage.ecrire(reglages, nom: "reglages.json")
+            if reglages.dossierServeurLocal != oldValue.dossierServeurLocal {
+                CacheVignettes.prefixesNAS = [reglages.dossierServeurLocal]
+                verifierNAS()
+            }
             if Etat.reglagesGalerie(reglages) != Etat.reglagesGalerie(oldValue) { galerieEnLigneChangee() }
             if reglages.accesDistance != oldValue.accesDistance || reglages.portAccesDistance != oldValue.portAccesDistance {
                 reglerAccesDistance()
@@ -139,6 +143,32 @@ final class Etat: ObservableObject {
                              })
     }
 
+    /// NAS du stand branché ? Vérifié en arrière-plan toutes les 10 s (performances, HUGO 30/11/2026) : l'écran ne
+    /// touche jamais au NAS lui-même (un NAS lent ou en veille figeait l'app). nil : pas réglé ou pas encore vérifié.
+    @Published private(set) var nasPresent: Bool?
+    private var minuterieNAS: Timer?
+    private static let fileNAS = DispatchQueue(label: "groompix.nas", qos: .utility)
+
+    private func surveillerNAS() {
+        minuterieNAS?.invalidate()
+        minuterieNAS = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.verifierNAS() }
+        }
+        verifierNAS()
+    }
+
+    func verifierNAS() {
+        let chemin = reglages.dossierServeurLocal
+        guard !chemin.isEmpty else { nasPresent = nil; return }
+        Etat.fileNAS.async {
+            let oui = FileManager.default.fileExists(atPath: chemin)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.reglages.dossierServeurLocal == chemin, self.nasPresent != oui else { return }
+                self.nasPresent = oui
+            }
+        }
+    }
+
     init() {
         let r = Stockage.lire(ReglagesConcours.self, nom: "reglages.json") ?? ReglagesConcours()
         reglages = r
@@ -154,6 +184,9 @@ final class Etat: ObservableObject {
         bureau.concoursEnCours = { m.actif }
         serveur.resume = { m.resume }
         serveur.reglages = { [weak self] in self?.reglages ?? ReglagesConcours() }
+        serveur.nasPresent = { [weak self] in self?.nasPresent }
+        CacheVignettes.prefixesNAS = [r.dossierServeurLocal]
+        DispatchQueue.main.async { [weak self] in self?.surveillerNAS() }
         serveur.concours = { [weak self] in self?.concours }
         serveur.surMessages = { [weak self] in self?.ecran == .messages }
         serveur.alerteVue = { m.alerteVue(boitier: $0) }

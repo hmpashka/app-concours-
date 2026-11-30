@@ -194,7 +194,7 @@ struct AccueilView: View {
                 Voyant(texte: court ? "Chrono" : etat.texteChronos, etat: r.chrono?.ok, aide: r.chrono?.erreur ?? "")
             }
             let nas = etat.reglages.dossierServeurLocal
-            Voyant(texte: court ? "NAS" : "NAS du stand", etat: nas.isEmpty ? false : FileManager.default.fileExists(atPath: nas),
+            Voyant(texte: court ? "NAS" : "NAS du stand", etat: nas.isEmpty ? false : etat.nasPresent,
                    aide: nas.isEmpty ? "Pas réglé" : nas)
             if let g = r.galerie { Voyant(texte: court ? "Stand" : "Galerie du stand", etat: g.ok, aide: g.message) }
             Voyant(texte: court ? "LR" : "Lightroom", etat: r.alerteLightroom.isEmpty, aide: r.alerteLightroom.isEmpty ? "Les photos sont bien retrouvées dans le dossier de travail." : r.alerteLightroom)

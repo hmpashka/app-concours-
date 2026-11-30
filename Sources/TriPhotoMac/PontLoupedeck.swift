@@ -149,7 +149,7 @@ final class PontLoupedeck: @unchecked Sendable {
     private func vignette(_ id: Int64) -> Data? {
         if let d = vignettes.object(forKey: NSNumber(value: id)) { return d as Data }
         guard let f = moteur?.fiche(id: id) else { return nil }
-        let source = FileManager.default.fileExists(atPath: f.copie) ? f.copie : f.chemin
+        let source = FileManager.default.fileExists(atPath: f.chemin) ? f.chemin : f.copie   // le Mac avant le NAS (30/11)
         guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: source) as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary)
         else { return nil }
         let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,

@@ -47,6 +47,8 @@ final class ServeurPiste: ObservableObject {
     var resume: () -> ResumeMoteur = { ResumeMoteur() }
     var reglages: () -> ReglagesConcours = { ReglagesConcours() }
     var concours: () -> Concours? = { nil }
+    /// NAS du stand branché (vérifié en arrière-plan par l'état de l'app, jamais ici).
+    var nasPresent: () -> Bool? = { nil }
     var surMessages: () -> Bool = { false }
     var alerteVue: ((String) -> Void)?
     var suivreEnDirect: ((Bool) -> Void)?
@@ -107,7 +109,7 @@ final class ServeurPiste: ObservableObject {
         }
         minuterie?.invalidate()
         minuterie = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.actualiser() }
+            Task { @MainActor in self?.actualiser(minuterie: true) }
         }
         demanderNotifications()
     }
@@ -262,8 +264,19 @@ final class ServeurPiste: ObservableObject {
 
     // MARK: - Envoi aux iPhone (toutes les 2 s, seulement ce qui a changé)
 
-    private func actualiser() {
+    /// Numéro du dernier résumé du moteur envoyé (performances, 30/11) : la minuterie ne recalcule rien s'il n'a pas
+    /// changé. Un message, une connexion, une commande recalculent toujours.
+    private var numeroEnvoye = -1
+    private var envoyeLe = Date.distantPast
+
+    private func actualiser(minuterie: Bool = false) {
         let r = resume()
+        if minuterie {
+            // rien de neuf depuis le dernier envoi : au plus un tour toutes les 30 s (heures « il y a x min », pause)
+            guard r.numero != numeroEnvoye || Date().timeIntervalSince(envoyeLe) >= 30 else { return }
+        }
+        numeroEnvoye = r.numero
+        envoyeLe = Date()
         let reg = reglages()
         let accueil = fabriquerAccueil(r, reg)
         let commandes = connectes.isEmpty ? [] : commandesDuConcours()
@@ -455,7 +468,7 @@ final class ServeurPiste: ObservableObject {
         // voyants (comme le bandeau de l'Accueil du Mac)
         if let ch = r.chrono { st.voyants.append(.init(nom: "Chrono", ok: ch.ok, detail: ch.erreur)) }
         let nas = reg.dossierServeurLocal
-        st.voyants.append(.init(nom: "NAS", ok: nas.isEmpty ? false : FileManager.default.fileExists(atPath: nas),
+        st.voyants.append(.init(nom: "NAS", ok: nas.isEmpty ? false : nasPresent(),
                                 detail: nas.isEmpty ? "pas réglé" : ""))
         st.voyants.append(.init(nom: "Lightroom", ok: r.alerteLightroom.isEmpty, detail: r.alerteLightroom))
         if let g = r.galerie { st.voyants.append(.init(nom: "Galerie", ok: g.ok, detail: g.message)) }

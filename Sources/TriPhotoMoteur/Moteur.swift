@@ -108,6 +108,8 @@ public struct ResumeMoteur {
     public var enPause = false
     /// Depuis quand (pour l'alerte « en pause depuis plus de 15 min » du stand, HUGO 30/11/2026).
     public var pauseDepuis: Date?
+    /// Numéro de publication (augmente à chaque rafraîchissement) : les iPhone ne sont recalculés que s'il change.
+    public var numero = 0
 
     // Étape 2
     public var series: [SerieAValider] = []
@@ -250,6 +252,14 @@ public final class Moteur: ObservableObject {
     private var suivi: SuiviLightroom?
     private var dernierSuivi = Date.distantPast
     private var dernierCalcul = Date.distantPast
+    // Performances (HUGO 30/11/2026) : l'écran n'est rafraîchi que quand quelque chose a changé (au plus une fois
+    // par seconde, sinon toutes les 5 s pour les heures et les débits), et les fichiers ne sont revérifiés que toutes
+    // les 10 s.
+    private var signaturePubliee: SignaturePublication?
+    private var numeroPublication = 0
+    private var dernierePublication = Date.distantPast
+    private var existe: [String: (oui: Bool, vu: Date)] = [:]
+    private var cacheEpreuves: (cle: String, le: Date, l: [LigneEpreuve])?
     private var cache00: [FichePhoto] = []
     private var cacheCourbe: (String, [CodeCompte]) = ("", [])
     private var cacheCompte: [String: Int] = [:]
@@ -898,8 +908,46 @@ public final class Moteur: ObservableObject {
 
     // MARK: - Accueil
 
-    private func publier(journal j: Journal, maintenant: Date) {
+    /// Ce qui, en changeant, demande de rafraîchir l'écran.
+    private struct SignaturePublication: Equatable {
+        var version: Int
+        var enFile: Int
+        var enAttenteChrono: Int
+        var pause: Bool
+        var message: String
+        var chronoOK: Bool?
+        var passages: Int
+        var galerie: EtatGalerie?
+        var enLigne: EtatGalerieEnLigne?
+        var detections: EtatDetections
+        var remises: EtatRemises
+        var terrain: Int
+        var alertes: String
+        var synchro: Bool
+        var historique: Int
+    }
+
+    /// Le fichier existe-t-il encore ? Revérifié au plus toutes les 10 s par fichier (au lieu de chaque seconde).
+    private func existeEncore(_ chemin: String, _ maintenant: Date) -> Bool {
+        if let e = existe[chemin], maintenant.timeIntervalSince(e.vu) < 10 { return e.oui }
+        let oui = FileManager.default.fileExists(atPath: chemin)
+        if existe.count > 20_000 { existe.removeAll() }
+        existe[chemin] = (oui, maintenant)
+        return oui
+    }
+
+    private func publier(journal j: Journal, maintenant: Date, forcer: Bool = false) {
+        let sig = SignaturePublication(version: j.version, enFile: vuesEnAttente.count, enAttenteChrono: enAttenteChrono.count,
+                                       pause: pause, message: message, chronoOK: chrono?.ok, passages: chrono?.passages.count ?? 0,
+                                       galerie: galerie?.etat, enLigne: enLigne?.etat, detections: etatDetections,
+                                       remises: etatRemises, terrain: terrain.count, alertes: alerteLightroom + "|" + alerteSauvegarde,
+                                       synchro: demandeSynchro != nil && maintenant < synchroJusqua, historique: historique?.liste.count ?? 0)
+        if !forcer, sig == signaturePubliee, maintenant.timeIntervalSince(dernierePublication) < 5 { return }
+        signaturePubliee = sig
+        dernierePublication = maintenant
+        numeroPublication += 1
         var r = ResumeMoteur()
+        r.numero = numeroPublication
         let compte = j.compter(depuis: debutJournee)
         r.recues = compte.values.reduce(0, +)
         // « en ce moment » : les 2 dernières minutes (sur 5 minutes, le chiffre restait affiché longtemps après la rafale)
@@ -907,9 +955,9 @@ public final class Moteur: ObservableObject {
         r.enFile = vuesEnAttente.count
         r.retardSecondes = vuesEnAttente.values.min().map { maintenant.timeIntervalSince($0) } ?? 0
         // à renvoyer : tant que le fichier abîmé est encore dans « _À renvoyer » (HUGO le supprime une fois renvoyé)
-        r.aRenvoyer = j.fiches(etat: .aRenvoyer, limite: 500).filter { FileManager.default.fileExists(atPath: $0.chemin) }
+        r.aRenvoyer = j.fiches(etat: .aRenvoyer, limite: 500).filter { existeEncore($0.chemin, maintenant) }
         nomsARenvoyer = Dictionary(r.aRenvoyer.map { ($0.origine.lowercased(), $0.id) }, uniquingKeysWith: { a, _ in a })
-        r.doublons = j.fiches(etat: .doublon, limite: 500).filter { FileManager.default.fileExists(atPath: $0.chemin) }
+        r.doublons = j.fiches(etat: .doublon, limite: 500).filter { existeEncore($0.chemin, maintenant) }
         r.enErreur = compte[.erreur] ?? 0
         r.dansTampon = compte[.tampon] ?? 0
         r.boitiers = j.boitiers(depuis: debutJournee).filter { !$0.nom.isEmpty }
@@ -942,7 +990,7 @@ public final class Moteur: ObservableObject {
         // même code et la même proposition. Calculées ici, sur l'heure de prise de vue : l'ordre de traitement
         // (plusieurs photos à la fois) ne coupe plus une série en morceaux.
         let enAttente = j.fiches(etat: .aValider, limite: 2000)
-            .filter { FileManager.default.fileExists(atPath: $0.chemin) }
+            .filter { existeEncore($0.chemin, maintenant) }
             .sorted { ($0.boitier, $0.prise ?? $0.recue) < ($1.boitier, $1.prise ?? $1.recue) }
         var courante: String?
         var precedente: FichePhoto?
@@ -1051,13 +1099,20 @@ public final class Moteur: ObservableObject {
         if !alerteLightroom.isEmpty { r.alertes.append(alerteLightroom) }
         r.alerteLightroom = alerteLightroom
         r.historiqueCodes = Array((historique?.liste ?? []).suffix(60).reversed())
-        if let ch = chrono {
-            let t = maintenant.timeIntervalSince1970 + ch.ecart
-            r.epreuves = TableauEpreuves.calculer(concours: config?.concours, passages: ch.passages, compteParCode: r.compteParCode,
-                                                  suivis: Array(r.suivis.values), jour: Moteur.jourISO(maintenant), maintenant: t)
+        // tableau des épreuves : refait quand des photos ou des passages arrivent, sinon toutes les 10 s
+        let cleEpreuves = "\(j.version)|\(chrono?.passages.count ?? -1)"
+        if let c = cacheEpreuves, c.cle == cleEpreuves, maintenant.timeIntervalSince(c.le) < 10 {
+            r.epreuves = c.l
         } else {
-            r.epreuves = TableauEpreuves.calculer(concours: config?.concours, passages: [], compteParCode: r.compteParCode,
-                                                  suivis: [], jour: Moteur.jourISO(maintenant), maintenant: maintenant.timeIntervalSince1970)
+            if let ch = chrono {
+                let t = maintenant.timeIntervalSince1970 + ch.ecart
+                r.epreuves = TableauEpreuves.calculer(concours: config?.concours, passages: ch.passages, compteParCode: r.compteParCode,
+                                                      suivis: Array(r.suivis.values), jour: Moteur.jourISO(maintenant), maintenant: t)
+            } else {
+                r.epreuves = TableauEpreuves.calculer(concours: config?.concours, passages: [], compteParCode: r.compteParCode,
+                                                      suivis: [], jour: Moteur.jourISO(maintenant), maintenant: maintenant.timeIntervalSince1970)
+            }
+            cacheEpreuves = (cleEpreuves, maintenant, r.epreuves)
         }
         if let g = r.galerie, g.ok == false { r.alertes.append(g.message) }
         if let g = r.galerieEnLigne, g.ok == false { r.alertes.append(g.message) }
@@ -1426,7 +1481,7 @@ public final class Moteur: ObservableObject {
             self.pause = p
             self.enLigne?.mettreEnPause(p)
             self.message = p ? "En pause : plus rien ne part. Les photos attendent dans la réception." : "Reprise : les photos repartent."
-            if let j = self.journal { self.publier(journal: j, maintenant: Date()) }
+            if let j = self.journal { self.publier(journal: j, maintenant: Date(), forcer: true) }
         }
     }
 
@@ -1598,7 +1653,7 @@ public final class Moteur: ObservableObject {
                 j.mettreAJour(f)
             }
             self.cache00 = j.fiches00(depuis: self.debutJournee).filter { !$0.a(Moteur.garde00) }
-            self.publier(journal: j, maintenant: Date())
+            self.publier(journal: j, maintenant: Date(), forcer: true)
         }
     }
 
