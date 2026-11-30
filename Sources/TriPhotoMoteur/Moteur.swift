@@ -2201,11 +2201,17 @@ extension Moteur {
         let confiance = cle == r.scene ? r.confiance : 70
         // la photo d'avant, quand c'est une photo du sol
         var avant: FichePhoto?
-        if cle == "sol", let p = f.prise,
-           let a = j.precedentes(boitier: f.boitier, avant: p, n: 1).last,
-           let pa = a.prise, p.timeIntervalSince(pa) <= 120, !["bonne", "code", "sol"].contains(a.classe),
-           !a.a(Moteur.aDecider), !a.a(Moteur.decisionPrise), [.copiee, .tampon, .envoyee].contains(a.etat) {
-            avant = a
+        if cle == "sol", var p = f.prise {
+            // plusieurs sols ou photos de code à la suite (HUGO 30/11) : on remonte jusqu'à la vraie photo,
+            // chaque pas à moins de 2 minutes du suivant
+            for a in j.precedentes(boitier: f.boitier, avant: p, n: 8).reversed() {
+                guard let pa = a.prise, p.timeIntervalSince(pa) <= 120 else { break }
+                let sorte = a.classe.isEmpty ? (a.detection.split(separator: "|").first.map(String.init) ?? "") : a.classe
+                if ["sol", "code"].contains(sorte) { p = pa; continue }
+                if a.classe != "bonne", !a.a(Moteur.aDecider), !a.a(Moteur.decisionPrise),
+                   [.copiee, .tampon, .envoyee].contains(a.etat) { avant = a }
+                break
+            }
         }
         if reg.jauge > 0 && confiance >= reg.jauge {
             f.marquer(Moteur.autoSupprimee); f.noter("Mémoire", "\(Memoire.nom(de: cle)) à \(confiance) % : supprimée toute seule (jauge \(reg.jauge) %)")

@@ -351,6 +351,7 @@ struct RevueView: View {
 
     /// Photo du sol = signal du photographe (HUGO 28/11) : la photo d'AVANT, du même boîtier, est ratée (mise au point
     /// qui décroche, mal déclenchée…) et ne doit pas être gardée. Renvoie photo ratée → photo du sol.
+    /// Les sols et photos de code juste avant sont sautés (on remonte à la vraie photo).
     /// La photo d'avant doit être à moins de 2 minutes, ne pas être elle-même du sol ou de code, ni classée « bonne »
     /// par HUGO (il a le dernier mot). Elle peut être aussi détectée floue : elle reste proposée ici.
     static func avantSol(_ l: [FichePhoto]) -> [Int64: Int64] {
@@ -358,8 +359,13 @@ struct RevueView: View {
         for (_, liste) in Dictionary(grouping: l.filter { $0.prise != nil }, by: \.boitier) {
             let t = liste.sorted { ($0.prise!, $0.origine) < ($1.prise!, $1.origine) }
             for i in t.indices.dropFirst() where estSol(t[i]) {
-                let avant = t[i - 1]
-                guard t[i].prise!.timeIntervalSince(avant.prise!) <= 120,
+                // plusieurs sols ou photos de code à la suite (HUGO 30/11) : on remonte jusqu'à la vraie photo,
+                // chaque pas à moins de 2 minutes du suivant
+                var j = i - 1
+                while j > 0, ["sol", "code"].contains(categorie(t[j])),
+                      t[j + 1].prise!.timeIntervalSince(t[j].prise!) <= 120 { j -= 1 }
+                let avant = t[j]
+                guard t[j + 1].prise!.timeIntervalSince(avant.prise!) <= 120,
                       !["sol", "code", "bonne", "ratee"].contains(categorie(avant)) else { continue }
                 r[avant.id] = t[i].id
             }
