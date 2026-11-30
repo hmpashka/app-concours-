@@ -21,6 +21,20 @@ final class Liaison: ObservableObject {
     @Published private(set) var etat = "Recherche du Mac Groom Pix sur le wifi…"
     /// Récap du stand reçu du Mac (mode « Stand »).
     @Published private(set) var stand: StandPiste?
+    /// Version du Mac (langage du lien, app). nil : Mac trop ancien pour la donner, ou pas encore reçue.
+    @Published private(set) var versionMac: (lien: Int, app: String)?
+    /// Phrase à montrer si le Mac et cette app ne parlent pas la même version (analyse du 30/11/2026).
+    var avertissementVersion: String? {
+        guard connecte else { return nil }
+        // Un Mac qui ne donne pas sa version parle la version 1 (avant le 30/11/2026).
+        return LienPiste.avertissement(iPhone: LienPiste.version, mac: versionMac?.lien ?? (accueil == nil ? LienPiste.version : 1))
+    }
+    /// Version de cette app iPhone (« 1.0 (5) »).
+    static var versionApp: String {
+        let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        let b = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+        return "\(v) (\(b))"
+    }
 
     /// Qui utilise l'app (HUGO 30/11/2026) : « » pas encore choisi, « photographe » (l'app de toujours) ou « stand ».
     /// Gardé d'un jour à l'autre.
@@ -176,6 +190,8 @@ final class Liaison: ObservableObject {
             guard estStand else { return }
             NotifsPiste.partage.alertes(st.alertes, avant: stand?.alertes)
             stand = st
+        case .mac(let version, let app):
+            versionMac = (version, app)
         }
     }
 

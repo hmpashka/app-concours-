@@ -142,6 +142,9 @@ struct MessagesView: View {
                     Text([c.piste.isEmpty ? "piste pas choisie" : c.piste, c.appareil,
                           "depuis \(c.depuis.formatted(date: .omitted, time: .shortened))"].filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(.system(size: 11)).foregroundStyle(Theme.texteDiscret)
+                    if let a = c.avertissement {
+                        Text("⚠︎ " + a).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.erreur)
+                    }
                 }
                 .padding(8)
                 .frame(maxWidth: .infinity, alignment: .leading)

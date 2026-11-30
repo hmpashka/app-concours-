@@ -5,7 +5,17 @@ import Foundation
 public enum LienPiste {
     /// Nom du service Bonjour : les iPhone trouvent le Mac tout seuls, sans adresse à taper.
     public static let service = "_triphoto._tcp"
-    public static let version = 1
+    /// Version du langage entre le Mac et les iPhone. À augmenter dès qu'un message est ajouté ou changé :
+    /// le Mac et l'iPhone se la donnent en se connectant, et chacun prévient si l'autre est plus ancien.
+    /// 1 : jusqu'au 29/11/2026 ; 2 : mode « Stand » (30/11/2026) et version du Mac envoyée à l'iPhone.
+    public static let version = 2
+
+    /// Phrase à montrer quand le Mac et l'iPhone ne parlent pas la même version (nil : tout va bien).
+    public static func avertissement(iPhone: Int, mac: Int) -> String? {
+        if iPhone < mac { return "App iPhone plus ancienne que Groom Pix sur le Mac : mets-la à jour (TestFlight ou Xcode)." }
+        if iPhone > mac { return "Groom Pix sur le Mac est plus ancien que l'app iPhone : mets le Mac à jour." }
+        return nil
+    }
 }
 
 // MARK: - iPhone → Mac
@@ -48,6 +58,9 @@ public enum VersPiste: Codable, Sendable, Equatable {
     case theme(String)
     /// Le récap du stand (mode « Stand », HUGO 30/11/2026), envoyé seulement aux iPhone du stand.
     case stand(StandPiste)
+    /// Version du Mac (envoyée après chaque « bonjour ») : `version` = LienPiste.version du Mac,
+    /// `app` = version de l'app Mac (« 2026.11.30 · 42b201f »). Un iPhone plus ancien ignore ce message.
+    case mac(version: Int, app: String)
 }
 
 /// Le récap du stand sur l'iPhone : épreuves, équipe, alertes. Rien à régler, rien à trier : quelques Ko, envoyés

@@ -10,7 +10,11 @@ set -euo pipefail
 ICI="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ICI"
 
-VERSION="0.0.1"
+# Version = jour de la construction + repère du code (analyse du 30/11/2026) : visible dans le menu Aide et
+# « À propos », et donnée aux iPhone. « +modifié » : construite avec des changements pas encore enregistrés.
+VERSION="$(date +%Y.%m.%d)"
+CODE="$(git -C "$ICI" rev-parse --short HEAD 2>/dev/null || echo inconnu)"
+if [ -n "$(git -C "$ICI" status --porcelain -- Sources Package.swift 2>/dev/null)" ]; then CODE="$CODE+modifié"; fi
 NOM="Groom Pix"
 APP="build/$NOM.app"
 
@@ -54,7 +58,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleIconFile</key><string>$NOM</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>
-    <key>CFBundleVersion</key><string>$VERSION</string>
+    <key>CFBundleVersion</key><string>$CODE</string>
+    <key>GroomPixCode</key><string>$CODE</string>
     <key>CFBundleDevelopmentRegion</key><string>fr</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.photography</string>
@@ -89,4 +94,4 @@ rm -rf "$APP"
 ditto "$T/app.app" "$APP"
 rm -rf "$T"
 echo "Signée avec : ${IDENT:-signature locale}"
-echo "Prêt : $ICI/$APP"
+echo "Prêt : $ICI/$APP (version $VERSION · $CODE)"

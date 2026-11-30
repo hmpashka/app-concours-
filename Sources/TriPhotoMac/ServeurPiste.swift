@@ -24,7 +24,14 @@ final class ServeurPiste: ObservableObject {
         /// Mode « Stand » (HUGO 30/11/2026) : reçoit le récap au lieu de l'écran Direct d'une piste.
         var stand = false
         var dernierStand: StandPiste?
+        /// Version du langage annoncée par l'iPhone (0 : pas encore dite).
+        var version = 0
+        /// Phrase à montrer si cet iPhone et ce Mac n'ont pas la même version (nil : tout va bien).
+        var avertissement: String? { version == 0 ? nil : LienPiste.avertissement(iPhone: version, mac: LienPiste.version) }
     }
+
+    /// iPhone connectés dont l'app n'a pas la même version que ce Mac.
+    var iPhoneAMettreAJour: [Connecte] { connectes.filter { $0.avertissement != nil } }
 
     /// Réglages › Notifications iPhone : alerte du stand quand les envois sont en pause depuis X min (15 par défaut),
     /// boîtier « silencieux » quand il n'a rien envoyé depuis Y min pendant une épreuve (10 par défaut).
@@ -132,7 +139,13 @@ final class ServeurPiste: ObservableObject {
     private func recevoir(_ m: DepuisPiste, de id: UUID) {
         guard let i = connectes.firstIndex(where: { $0.id == id }) else { return }
         switch m {
-        case .bonjour(let nom, let piste, let appareil, _):
+        case .bonjour(let nom, let piste, let appareil, let version):
+            let avant = connectes[i].version
+            connectes[i].version = version
+            connectes[i].canal.envoyer(.mac(version: LienPiste.version, app: VersionApp.texte))
+            if avant != version, let a = connectes[i].avertissement {
+                Notifieur.partage.signaler(.erreur, titre: "iPhone à mettre à jour · \(nom.isEmpty ? appareil : nom)", texte: a)
+            }
             connectes[i].nom = nom
             connectes[i].piste = piste
             connectes[i].appareil = appareil

@@ -119,6 +119,8 @@ struct MenusTriPhoto: Commands {
         CommandGroup(replacing: .help) {
             Button("Raccourcis clavier…") { etat.aideRaccourcis = true }
                 .raccourci(raccourcis[.aide])
+            Divider()
+            Text("Groom Pix \(VersionApp.texte)")
         }
         CommandGroup(after: .sidebar) {
             Button(etat.voirGauche ? "Masquer le panneau de gauche" : "Afficher le panneau de gauche") {

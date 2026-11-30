@@ -200,7 +200,10 @@ struct AccueilView: View {
             Voyant(texte: court ? "LR" : "Lightroom", etat: r.alerteLightroom.isEmpty, aide: r.alerteLightroom.isEmpty ? "Les photos sont bien retrouvées dans le dossier de travail." : r.alerteLightroom)
             if let g = r.galerieEnLigne { Voyant(texte: court ? "En ligne" : "Galerie en ligne", etat: g.ok, aide: g.message) }
             let n = etat.serveur.connectes.count
-            Voyant(texte: court ? "\(n) 📱" : "\(n) iPhone", etat: n > 0 ? true : nil, aide: "App Piste connectées à ce Mac")
+            let vieux = etat.serveur.iPhoneAMettreAJour
+            Voyant(texte: court ? "\(n) 📱" : "\(n) iPhone", etat: n > 0 ? vieux.isEmpty : nil,
+                   aide: vieux.isEmpty ? "App Piste connectées à ce Mac"
+                       : "À mettre à jour : " + vieux.map { $0.nom.isEmpty ? $0.appareil : $0.nom }.joined(separator: ", "))
         }
     }
 
