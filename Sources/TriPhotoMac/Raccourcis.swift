@@ -4,8 +4,10 @@ import SwiftUI
 /// Les actions qui ont un raccourci clavier. La liste grandira avec les étapes (valider, revue…).
 enum ActionClavier: String, Codable, CaseIterable, Identifiable {
     case accueil, aValider, revue, memoire, reglages
+    case messages, commandes, auBureau
     case panneauGauche, panneauDroit, tousLesPanneaux
     case chargerFFE, entrainement
+    case pause, rush, historiqueCodes, testDemarrage, aide
 
     var id: String { rawValue }
 
@@ -16,6 +18,14 @@ enum ActionClavier: String, Codable, CaseIterable, Identifiable {
         case .revue: return "Aller à la revue"
         case .memoire: return "Aller à la mémoire"
         case .reglages: return "Aller aux réglages"
+        case .messages: return "Aller aux messages"
+        case .commandes: return "Aller aux commandes"
+        case .auBureau: return "Aller à « Au bureau »"
+        case .pause: return "Pause / reprise des envois"
+        case .rush: return "Rush : tout envoyer, je reprends au calme"
+        case .historiqueCodes: return "Historique des changements de code"
+        case .testDemarrage: return "Refaire le test de démarrage"
+        case .aide: return "Aide des raccourcis clavier"
         case .panneauGauche: return "Afficher / masquer le panneau de gauche"
         case .panneauDroit: return "Afficher / masquer le panneau de droite"
         case .tousLesPanneaux: return "Afficher / masquer tous les panneaux"
@@ -26,9 +36,10 @@ enum ActionClavier: String, Codable, CaseIterable, Identifiable {
 
     var famille: String {
         switch self {
-        case .accueil, .aValider, .revue, .memoire, .reglages: return "Écrans"
+        case .accueil, .aValider, .revue, .memoire, .reglages, .messages, .commandes, .auBureau: return "Écrans"
         case .panneauGauche, .panneauDroit, .tousLesPanneaux: return "Panneaux"
-        case .chargerFFE, .entrainement: return "Concours"
+        case .chargerFFE, .entrainement, .testDemarrage: return "Concours"
+        case .pause, .rush, .historiqueCodes, .aide: return "Pendant le tri"
         }
     }
 
@@ -39,6 +50,14 @@ enum ActionClavier: String, Codable, CaseIterable, Identifiable {
         case .revue: return Raccourci(touche: "3", commande: true)
         case .memoire: return Raccourci(touche: "4", commande: true)
         case .reglages: return Raccourci(touche: ",", commande: true)
+        case .messages: return Raccourci(touche: "5", commande: true)
+        case .commandes: return Raccourci(touche: "6", commande: true)
+        case .auBureau: return Raccourci(touche: "7", commande: true)
+        case .pause: return Raccourci(touche: "p", commande: true, majuscule: true)
+        case .rush: return Raccourci(touche: "r", commande: true, majuscule: true)
+        case .historiqueCodes: return Raccourci(touche: "h", commande: true, majuscule: true)
+        case .testDemarrage: return Raccourci(touche: "t", commande: true, majuscule: true)
+        case .aide: return Raccourci(touche: "/", commande: true)
         case .panneauGauche: return Raccourci(touche: "g", commande: true, option: true)
         case .panneauDroit: return Raccourci(touche: "d", commande: true, option: true)
         case .tousLesPanneaux: return Raccourci(touche: "p", commande: true, option: true)

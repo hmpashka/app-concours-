@@ -43,7 +43,7 @@ struct PhotoDistance: Codable {
 
 /// Accès à distance depuis un autre Mac ou un PC : une page web en LECTURE SEULE (tableau de bord et revue des
 /// photos), servie par Groom Pix sur le réseau du stand. Aucun réglage, aucune action : on regarde seulement.
-/// Protégée par un code (Réglages › 5. Envois). Les vignettes sont petites (≈ 30 Ko) pour ne pas charger le réseau.
+/// Protégée par un code (Réglages › 6. Galerie en ligne, réseau). Les vignettes sont petites (≈ 30 Ko) pour ne pas charger le réseau.
 final class AccesDistance: @unchecked Sendable {
     private let file = DispatchQueue(label: "tri-photo.acces-distance", qos: .utility)
     private var ecoute: NWListener?
@@ -200,7 +200,7 @@ final class AccesDistance: @unchecked Sendable {
     private func vignette(_ id: Int64) -> Data? {
         if let d = vignettes.object(forKey: NSNumber(value: id)) { return d as Data }
         guard let f = moteur?.fiche(id: id) else { return nil }
-        let source = FileManager.default.fileExists(atPath: f.copie) ? f.copie : f.chemin
+        let source = FileManager.default.fileExists(atPath: f.chemin) ? f.chemin : f.copie   // le Mac avant le NAS (30/11)
         guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: source) as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary)
         else { return nil }
         let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -238,7 +238,7 @@ final class AccesDistance: @unchecked Sendable {
         input{width:100%;box-sizing:border-box;padding:10px;border-radius:5px;border:1px solid #444;background:#1a1a1a;color:#fff;font-size:18px;letter-spacing:4px;text-align:center}
         button{margin-top:12px;width:100%;padding:10px;border:0;border-radius:5px;background:#2d7ff9;color:#fff;font-size:14px;font-weight:600}
         .e{color:#e66;font-size:13px;margin-top:10px}</style></head><body>
-        <form method="get" action="/"><h1>Groom Pix</h1><p>Tableau de bord et revue, en lecture seule. Code dans les réglages de l'app (5. Envois).</p>
+        <form method="get" action="/"><h1>Groom Pix</h1><p>Tableau de bord et revue, en lecture seule. Code dans les réglages de l'app (6. Galerie en ligne, réseau).</p>
         <input name="code" inputmode="numeric" autocomplete="off" autofocus placeholder="Code"><button>Ouvrir</button>
         \(erreur ? "<div class=\"e\">Code incorrect.</div>" : "")</form></body></html>
         """

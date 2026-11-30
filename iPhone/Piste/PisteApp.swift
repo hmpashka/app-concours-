@@ -4,6 +4,7 @@ import TriPhotoCommun
 
 @main
 struct PisteApp: App {
+    @UIApplicationDelegateAdaptor(DelegueApp.self) private var delegue
     @StateObject private var liaison = Liaison()
     @Environment(\.scenePhase) private var phase
 
@@ -162,7 +163,7 @@ struct EnteteRetour: View {
     }
 }
 
-/// Qui es-tu → quelle piste → Direct.
+/// Photographe ou stand → (photographe) qui es-tu → quelle piste → Direct ; (stand) le récap.
 struct RacineView: View {
     @EnvironmentObject var liaison: Liaison
 
@@ -170,7 +171,11 @@ struct RacineView: View {
         ZStack {
             Style.fond
             Group {
-                if liaison.nom.isEmpty {
+                if liaison.role.isEmpty {
+                    RoleView()
+                } else if liaison.estStand {
+                    StandView()
+                } else if liaison.nom.isEmpty {
                     QuiView()
                 } else if liaison.piste.isEmpty {
                     ChoixPisteView()
@@ -207,6 +212,17 @@ struct EtatLienView: View {
                         .font(.system(size: 12)).foregroundStyle(Style.orangeTexte)
                 }
                 Text("Même wifi que le Mac du stand. La première fois, autorise « réseau local » quand l'iPhone le demande.")
+                    .font(.system(size: 11)).foregroundStyle(Style.orangeTexte)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Style.orange.opacity(0.16), in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Style.orange, lineWidth: 1))
+        } else if let a = liaison.avertissementVersion {
+            // Mac et iPhone pas à la même version : prévenir au lieu d'afficher des choses fausses.
+            VStack(alignment: .leading, spacing: 4) {
+                Text(a).font(.system(size: 13, weight: .semibold))
+                Text("iPhone \(Liaison.versionApp)" + (liaison.versionMac.map { " · Mac \($0.app)" } ?? ""))
                     .font(.system(size: 11)).foregroundStyle(Style.orangeTexte)
             }
             .padding(12)

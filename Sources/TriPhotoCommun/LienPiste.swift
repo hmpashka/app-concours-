@@ -5,7 +5,17 @@ import Foundation
 public enum LienPiste {
     /// Nom du service Bonjour : les iPhone trouvent le Mac tout seuls, sans adresse à taper.
     public static let service = "_triphoto._tcp"
-    public static let version = 1
+    /// Version du langage entre le Mac et les iPhone. À augmenter dès qu'un message est ajouté ou changé :
+    /// le Mac et l'iPhone se la donnent en se connectant, et chacun prévient si l'autre est plus ancien.
+    /// 1 : jusqu'au 29/11/2026 ; 2 : mode « Stand » (30/11/2026) et version du Mac envoyée à l'iPhone.
+    public static let version = 2
+
+    /// Phrase à montrer quand le Mac et l'iPhone ne parlent pas la même version (nil : tout va bien).
+    public static func avertissement(iPhone: Int, mac: Int) -> String? {
+        if iPhone < mac { return "App iPhone plus ancienne que Groom Pix sur le Mac : mets-la à jour (TestFlight ou Xcode)." }
+        if iPhone > mac { return "Groom Pix sur le Mac est plus ancien que l'app iPhone : mets le Mac à jour." }
+        return nil
+    }
 }
 
 // MARK: - iPhone → Mac
@@ -23,6 +33,12 @@ public enum DepuisPiste: Codable, Sendable, Equatable {
     case chercherClient(texte: String)
     /// Commandes : une commande prise ou modifiée sur l'iPhone.
     case commande(Commande)
+    /// Jeton du service d'Apple (APNs) : le Mac prévient cet iPhone même app fermée.
+    /// `sorte` : « notifications » (bulles), « activite » (écran verrouillé en cours), « demarrage » (lancer l'écran verrouillé).
+    /// `production` : faux pour une app installée depuis le Mac (serveur d'essai d'Apple), vrai pour TestFlight / App Store.
+    case jeton(sorte: String, valeur: String, production: Bool)
+    /// Qui utilise l'app (HUGO 30/11/2026) : photographe sur une piste (l'app de toujours) ou stand (le récap).
+    case role(stand: Bool)
 }
 
 // MARK: - Mac → iPhone
@@ -40,6 +56,92 @@ public enum VersPiste: Codable, Sendable, Equatable {
     case commandes([Commande])
     /// Thème choisi sur le Mac (« bleuOr » ou « graphite ») : l'iPhone prend le même.
     case theme(String)
+    /// Le récap du stand (mode « Stand », HUGO 30/11/2026), envoyé seulement aux iPhone du stand.
+    case stand(StandPiste)
+    /// Version du Mac (envoyée après chaque « bonjour ») : `version` = LienPiste.version du Mac,
+    /// `app` = version de l'app Mac (« 2026.11.30 · 42b201f »). Un iPhone plus ancien ignore ce message.
+    case mac(version: Int, app: String)
+}
+
+/// Le récap du stand sur l'iPhone : épreuves, équipe, alertes. Rien à régler, rien à trier : quelques Ko, envoyés
+/// seulement quand quelque chose a changé.
+public struct StandPiste: Codable, Sendable, Equatable {
+    public struct Voyant: Codable, Sendable, Equatable, Identifiable {
+        public var id: String { nom }
+        public var nom: String
+        /// vrai : vert, faux : rouge, nil : gris (pas réglé, rien à dire).
+        public var ok: Bool?
+        public var detail: String
+        public init(nom: String, ok: Bool?, detail: String = "") { self.nom = nom; self.ok = ok; self.detail = detail }
+    }
+
+    public struct Epreuve: Codable, Sendable, Equatable, Identifiable {
+        public var id: String { numero }
+        public var numero: String            // « 07 »
+        public var nom: String
+        public var piste: String
+        public var heure: String
+        public var engages: Int
+        public var partis: Int
+        /// « aVenir », « enCours », « terminee »
+        public var statut: String
+        public var finEstimee: Double?
+        public var photos: Int
+        /// Couples passés sans photo (code, cavalier, cheval ; `photos` = heure de passage n'est pas transmise).
+        public var sansPhoto: [CouplePiste]
+        public init(numero: String, nom: String, piste: String, heure: String, engages: Int, partis: Int, statut: String,
+                    finEstimee: Double?, photos: Int, sansPhoto: [CouplePiste]) {
+            self.numero = numero; self.nom = nom; self.piste = piste; self.heure = heure; self.engages = engages
+            self.partis = partis; self.statut = statut; self.finEstimee = finEstimee; self.photos = photos; self.sansPhoto = sansPhoto
+        }
+    }
+
+    /// Une piste de l'équipe : qui y est, ses boîtiers, sa dernière photo.
+    public struct Membre: Codable, Sendable, Equatable, Identifiable {
+        public var id: String { piste + "|" + nom }
+        public var nom: String
+        public var piste: String
+        public var boitiers: String           // « R5-A, R6-B »
+        public var photos: Int
+        public var derniere: Double?
+        /// « ok », « code » (CHANGE TON CODE en cours), « silencieux » (rien depuis un moment pendant une épreuve),
+        /// « absent » (personne de connecté sur cette piste)
+        public var etat: String
+        public init(nom: String, piste: String, boitiers: String, photos: Int, derniere: Double?, etat: String) {
+            self.nom = nom; self.piste = piste; self.boitiers = boitiers; self.photos = photos; self.derniere = derniere; self.etat = etat
+        }
+    }
+
+    public struct Alerte: Codable, Sendable, Equatable, Identifiable {
+        public var id: String
+        public var texte: String
+        /// vrai : rouge (à régler tout de suite), faux : orange.
+        public var grave: Bool
+        public init(id: String, texte: String, grave: Bool) { self.id = id; self.texte = texte; self.grave = grave }
+    }
+
+    public var concours: String
+    public var voyants: [Voyant]
+    public var photos: Int
+    public var aValider: Int
+    public var epreuves: [Epreuve]
+    public var equipe: [Membre]
+    public var alertes: [Alerte]
+    public var aRenvoyer: [PhotoARenvoyer]
+    /// « Remise 07 : 12 photos dans Google Drive »
+    public var remises: [String]
+    /// En pause depuis (heure du Mac), nil : pas en pause.
+    public var pauseDepuis: Double?
+
+    public init(concours: String = "", voyants: [Voyant] = [], photos: Int = 0, aValider: Int = 0, epreuves: [Epreuve] = [],
+                equipe: [Membre] = [], alertes: [Alerte] = [], aRenvoyer: [PhotoARenvoyer] = [], remises: [String] = [],
+                pauseDepuis: Double? = nil) {
+        self.concours = concours; self.voyants = voyants; self.photos = photos; self.aValider = aValider
+        self.epreuves = epreuves; self.equipe = equipe; self.alertes = alertes; self.aRenvoyer = aRenvoyer
+        self.remises = remises; self.pauseDepuis = pauseDepuis
+    }
+
+    public var sansPhoto: Int { epreuves.reduce(0) { $0 + $1.sansPhoto.count } }
 }
 
 public struct AccueilPiste: Codable, Sendable, Equatable {
@@ -208,4 +310,55 @@ public struct Trames {
         if tampon.count > 1_000_000 { tampon.removeAll() }    // jamais de ligne aussi longue : flux abîmé
         return sortie
     }
+}
+
+// MARK: - Écran verrouillé de l'iPhone (Live Activity)
+
+/// Ce que montre le bloc Groom Pix sur l'écran verrouillé et dans la Dynamic Island.
+/// Envoyé par le Mac au service d'Apple : court (Apple refuse plus de 4 Ko).
+public struct EcranVerrouille: Codable, Sendable, Hashable {
+    public var piste: String
+    public var epreuve: String          // « 12 »
+    public var nomEpreuve: String
+    public var partis: Int
+    public var engages: Int
+    public var finEstimee: Double?
+    public var code: String             // code du couple en piste, « #12_45 »
+    public var cavalier: String
+    public var cheval: String
+    public var suivant: String          // « Cavalier · Cheval »
+    /// Code à mettre quand l'alerte « CHANGE TON CODE » est levée.
+    public var alerte: String?
+    public var aRenvoyer: Int
+    public var chronoOK: Bool
+
+    public init(piste: String, epreuve: String = "", nomEpreuve: String = "", partis: Int = 0, engages: Int = 0,
+                finEstimee: Double? = nil, code: String = "", cavalier: String = "", cheval: String = "",
+                suivant: String = "", alerte: String? = nil, aRenvoyer: Int = 0, chronoOK: Bool = false) {
+        self.piste = piste
+        self.epreuve = epreuve
+        self.nomEpreuve = nomEpreuve
+        self.partis = partis
+        self.engages = engages
+        self.finEstimee = finEstimee
+        self.code = code
+        self.cavalier = cavalier
+        self.cheval = cheval
+        self.suivant = suivant
+        self.alerte = alerte
+        self.aRenvoyer = aRenvoyer
+        self.chronoOK = chronoOK
+    }
+
+    public init(_ d: DirectPiste) {
+        self.init(piste: d.piste, epreuve: d.epreuve, nomEpreuve: String(d.nomEpreuve.prefix(60)),
+                  partis: d.partis, engages: d.engages, finEstimee: d.finEstimee,
+                  code: d.enPiste?.code ?? "", cavalier: String((d.enPiste?.cavalier ?? "").prefix(50)),
+                  cheval: String((d.enPiste?.cheval ?? "").prefix(50)),
+                  suivant: d.suivant.map { String("\($0.cavalier) · \($0.cheval)".prefix(80)) } ?? "",
+                  alerte: d.alerte?.attendu, aRenvoyer: d.aRenvoyer.count, chronoOK: d.chronoOK)
+    }
+
+    /// Avancement de l'épreuve, de 0 à 1.
+    public var avancement: Double { engages > 0 ? min(max(Double(partis) / Double(engages), 0), 1) : 0 }
 }
