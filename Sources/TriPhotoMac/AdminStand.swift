@@ -107,12 +107,17 @@ final class ClientAdminStand: NSObject, URLSessionDelegate, @unchecked Sendable 
         throw Erreur.refuse
     }
 
-    /// Toutes les commandes vues par statut puis par moyen de paiement (voir `LecteurAdminStand`).
-    func toutLire() async throws -> (parStatut: [String: [[String: String]]], parPaiement: [String: [[String: String]]]) {
+    /// Toutes les commandes : l'export complet (sans filtre, « bêtement », HUGO 02/12/2026), puis par statut et par
+    /// moyen de paiement pour savoir ce que l'export complet ne dit pas (voir `LecteurAdminStand`).
+    func toutLire() async throws -> (tout: [[String: String]], parStatut: [String: [[String: String]]], parPaiement: [String: [[String: String]]]) {
+        let tout = try await export()
         var s: [String: [[String: String]]] = [:]
         var p: [String: [[String: String]]] = [:]
         for st in LecteurAdminStand.statuts { s[st.code] = try await export(filtre: ("status", st.code)) }
         for pa in LecteurAdminStand.paiements { p[pa.code] = try await export(filtre: ("payment", pa.code)) }
-        return (s, p)
+        // filtre ignoré par l'admin (il renvoie alors toutes les commandes pour chaque statut) : on ne s'y fie pas
+        if !tout.isEmpty, s.values.allSatisfy({ $0.count == tout.count }) { s = [:] }
+        if !tout.isEmpty, p.values.allSatisfy({ $0.count == tout.count }) { p = [:] }
+        return (tout, s, p)
     }
 }

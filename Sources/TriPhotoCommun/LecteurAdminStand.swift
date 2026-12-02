@@ -96,8 +96,16 @@ public enum LecteurAdminStand {
         let f = DateFormatter()
         f.locale = Locale(identifier: "fr_FR")
         f.timeZone = .current
-        for format in ["yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ssZZZZZ", "yyyy-MM-dd HH:mm", "dd/MM/yyyy HH:mm:ss",
-                       "dd/MM/yyyy HH:mm", "d MMMM yyyy HH:mm", "d MMM yyyy HH:mm", "yyyy-MM-dd", "dd/MM/yyyy"] {
+        for format in ["yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ssZZZZZ", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd HH:mm",
+                       "dd/MM/yyyy HH:mm:ss", "dd/MM/yyyy HH:mm", "dd/MM/yyyy à HH:mm", "d MMMM yyyy HH:mm", "d MMM yyyy HH:mm",
+                       "yyyy-MM-dd", "dd/MM/yyyy"] {
+            f.dateFormat = format
+            if let d = f.date(from: t) { return d }
+        }
+        // Export Sonata : dates au format RFC 2822 par défaut (« Sun, 29 Nov 2026 17:42:00 +0100 »), en anglais.
+        f.locale = Locale(identifier: "en_US_POSIX")
+        for format in ["EEE, dd MMM yyyy HH:mm:ss Z", "EEE, d MMM yyyy HH:mm:ss Z", "dd MMM yyyy HH:mm:ss Z", "MMM d, yyyy HH:mm",
+                       "MMM d, yyyy, h:mm a", "MMM d, yyyy"] {
             f.dateFormat = format
             if let d = f.date(from: t) { return d }
         }
@@ -115,8 +123,15 @@ public enum LecteurAdminStand {
         }
         var mail = contenant(l, ["mail"])
         if mail.isEmpty, client.contains("@") { mail = client; client = "" }
+        // date : colonne connue, sinon la première colonne qui ressemble à une date (les noms changent selon l'admin)
+        var quand = date(premier(l, ["createdat", "date", "datedecreation", "datecreation", "creele", "created", "updatedat"]))
+        if quand == nil {
+            for (k, v) in l.sorted(by: { $0.key < $1.key }) where k.contains("date") || k.hasSuffix("at") || k.contains("cree") {
+                if let d = date(v) { quand = d; break }
+            }
+        }
         return CommandeAdmin(numero: numero,
-                             date: date(premier(l, ["createdat", "date", "datedecreation", "creele", "created", "updatedat"])),
+                             date: quand,
                              client: client, mail: mail.lowercased(),
                              telephone: contenant(l, ["phone", "telephone", "tel", "mobile"]),
                              montant: montant(brut), commentaire: premier(l, ["comment", "commentaire", "note"]),
@@ -163,7 +178,8 @@ public enum LecteurAdminStand {
             for l in ls { if let c = commande(l) { commandes[c.numero] = commandes[c.numero] ?? c; paye[c.numero] = p } }
         }
         return commandes.values.compactMap { c -> VenteNoire? in
-            guard let d = c.date, d >= depuis else { return nil }
+            // sans date lisible : gardée seulement quand on reprend TOUT l'historique (rangée dans « Commandes sans date »)
+            guard let d = c.date ?? (depuis == .distantPast ? Date.distantPast : nil), d >= depuis else { return nil }
             let code = statut[c.numero] ?? codeStatut(c.statut)
             var p = paye[c.numero] ?? paiement(c.paiement) ?? .aucun
             if code == "5" { p = .orga }
@@ -231,12 +247,18 @@ public enum HistoriqueNoir {
 
     /// Toutes les commandes de l'admin (tout son historique), chacune rangée dans son concours.
     public static func ventes(parStatut: [String: [[String: String]]], parPaiement: [String: [[String: String]]],
+                              tout: [[String: String]] = [],
                               listings: [ListingConcours], remorque: String, calendrier: Calendar = .current) -> [VenteNoire] {
-        LecteurAdminStand.ventes(parStatut: parStatut, parPaiement: parPaiement, depuis: .distantPast, concours: "",
+        LecteurAdminStand.ventes(parStatut: parStatut, parPaiement: parPaiement, tout: tout, depuis: .distantPast, concours: "",
                                  nomConcours: "", remorque: remorque)
             .map { v in
-                let c = cible(v.date, listings: listings, calendrier: calendrier)
                 var n = v
+                if v.date == .distantPast {
+                    n.concours = "sans-date"
+                    n.nomConcours = "Commandes sans date"
+                    return n
+                }
+                let c = cible(v.date, listings: listings, calendrier: calendrier)
                 n.concours = c.concours
                 n.nomConcours = c.nom
                 return n

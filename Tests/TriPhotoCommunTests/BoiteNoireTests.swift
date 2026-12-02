@@ -177,4 +177,20 @@ final class HistoriqueNoirTests: XCTestCase {
         XCTAssertEqual(e[1].texte, "OK · revenu")
         XCTAssertEqual(Calendar.current.component(.hour, from: e[0].date), 14)
     }
+
+    /// Export complet « bêtement » (HUGO 02/12/2026) : dates Sonata en RFC 2822, colonne de date au nom inconnu,
+    /// commande sans date gardée à part.
+    func testExportCompletSonata() throws {
+        let export = #"[{"Id": 3001, "Date de commande": "Sun, 29 Nov 2026 17:42:00 +0100", "Total": "130,00 €", "User": "Client Un"}, {"Id": 3002, "Total": "120", "User": "Client Deux"}]"#
+        let t = try LecteurAdminStand.lignes(json: Data(export.utf8))
+        let v = HistoriqueNoir.ventes(parStatut: [:], parPaiement: [:], tout: t, listings: [], remorque: "A")
+        XCTAssertEqual(v.count, 2)
+        let un = try XCTUnwrap(v.first { $0.numeroAdmin == "3001" })
+        XCTAssertEqual(un.montant, 130)
+        XCTAssertEqual(un.concours, "week-end-2026-11-28")
+        XCTAssertEqual(v.first { $0.numeroAdmin == "3002" }?.concours, "sans-date")
+        // suivi du concours en cours : la commande sans date n'y entre pas
+        XCTAssertEqual(LecteurAdminStand.ventes(parStatut: [:], parPaiement: [:], tout: t, depuis: LecteurAdminStand.date("2026-11-28")!,
+                                                concours: "C", nomConcours: "C", remorque: "A").count, 1)
+    }
 }

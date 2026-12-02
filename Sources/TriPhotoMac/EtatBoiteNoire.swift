@@ -222,8 +222,16 @@ final class BoiteNoire: ObservableObject {
                                          motDePasse: etat.motDePasseAdminStand) {
             etatReprise = "Lecture de tout l'historique de l'admin…"
             do {
-                let (s, p) = try await client.toutLire()
-                ventes = HistoriqueNoir.ventes(parStatut: s, parPaiement: p, listings: listings, remorque: remorque)
+                let (t, s, p) = try await client.toutLire()
+                ventes = HistoriqueNoir.ventes(parStatut: s, parPaiement: p, tout: t, listings: listings, remorque: remorque)
+                champsAdmin = LecteurAdminStand.champs(Array(t.prefix(20)))
+                if t.isEmpty {
+                    avertissement = "L'admin a répondu mais son export est vide (le compte « \(etat.reglages.identifiantAdminStand) » a-t-il le droit d'exporter les commandes ?). "
+                } else if ventes.isEmpty {
+                    avertissement = "\(t.count) lignes lues dans l'admin mais aucune commande reconnue. Colonnes vues : \(champsAdmin.joined(separator: ", ")). "
+                } else {
+                    avertissement = "\(t.count) lignes lues dans l'admin. "
+                }
             } catch {
                 avertissement = "Admin : \(error.localizedDescription). "
             }
@@ -304,10 +312,10 @@ final class BoiteNoire: ObservableObject {
         let remorque = etat.nomRemorque
         let depuis = ecrivain.debutConcours.map { Calendar.current.startOfDay(for: $0) } ?? Calendar.current.startOfDay(for: Date())
         do {
-            let (s, p) = try await client.toutLire()
-            let v = LecteurAdminStand.ventes(parStatut: s, parPaiement: p, depuis: depuis, concours: concours,
+            let (t, s, p) = try await client.toutLire()
+            let v = LecteurAdminStand.ventes(parStatut: s, parPaiement: p, tout: t, depuis: depuis, concours: concours,
                                              nomConcours: nom, remorque: remorque)
-            champsAdmin = LecteurAdminStand.champs(Array(s.values.joined().prefix(20)))
+            champsAdmin = LecteurAdminStand.champs(Array(t.prefix(20)))
             ecrivain.ventesAdmin(v)
             let f = DateFormatter(); f.dateFormat = "HH:mm"
             etatAdmin = "Lu à \(f.string(from: Date())) · \(v.count) commande\(v.count > 1 ? "s" : "") depuis le début du concours"
