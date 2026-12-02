@@ -566,7 +566,7 @@ struct Liste00View: View {
                     selection = []
                 }
                 .buttonStyle(BoutonStyle(principal: true))
-                .disabled(CodePassage.lire(saisie) == nil || selection.isEmpty)
+                .disabled(CodePassage.lireSaisie(saisie) == nil || selection.isEmpty)
             }
         }
         .padding(20)
