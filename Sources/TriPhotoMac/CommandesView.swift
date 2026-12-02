@@ -26,6 +26,8 @@ struct CommandesView: View {
     @State private var filtre: Commande.Statut?
     @State private var tousConcours = false
     @State private var message = ""
+    /// Cavalier → numéro de la commande déjà tentée (enregistrement à moitié raté, puis réessayé).
+    @State private var numerosTentes: [String: String] = [:]
 
     var body: some View {
         HStack(spacing: 0) {
@@ -231,15 +233,20 @@ struct CommandesView: View {
     }
 
     /// Une commande par cavalier, avec les infos communes et le prix (tarif du concours, ou changé à la main).
-    private var commandesPretes: [Commande] {
+    private var commandesPretes: [Commande] { commandesParCavalier.map(\.1) }
+
+    /// (cavalier, commande). Une commande déjà tentée garde son numéro : réessayer après un échec partiel
+    /// réécrit la même commande au lieu d'en créer une deuxième.
+    private var commandesParCavalier: [(String, Commande)] {
         lignesChoisies.compactMap { c, l in
             var tc = c
             for x in archives.listings { tc.tarifs[x.id] = x.tarif }
             guard var k = Commande.nouvelle(tc, choix: l, par: "Mac") else { return nil }
+            if let id = numerosTentes[c.id] { k.id = id }
             if let p = prixMain[c.id] { k.prix = p }
             k.telephone = infos.telephone; k.mail = infos.mail; k.reglement = infos.reglement
             k.statut = infos.statut; k.note = infos.note
-            return k
+            return (c.id, k)
         }
     }
 
@@ -328,7 +335,9 @@ struct CommandesView: View {
 
     private func enregistrerNouvelles() {
         if Visite.partagee.bloque("l'enregistrement est bloqué : aucune commande n'est créée") { return }
-        let l = commandesPretes
+        let paires = commandesParCavalier
+        for (c, k) in paires { numerosTentes[c] = k.id }
+        let l = paires.map(\.1)
         let ratees = l.filter { !archives.enregistrer($0) }
         guard ratees.isEmpty else {
             // rien n'est vidé : la saisie reste à l'écran pour réessayer
@@ -346,7 +355,7 @@ struct CommandesView: View {
 
     /// Repart d'une commande vide (après un enregistrement ou sur « Nouvelle commande »).
     private func viderSaisie() {
-        cavaliers = []; chevaux = []; concoursChoisi = [:]; remiseMain = [:]; prixMain = [:]
+        cavaliers = []; chevaux = []; concoursChoisi = [:]; remiseMain = [:]; prixMain = [:]; numerosTentes = [:]
         infos = Commande(concours: "", nomConcours: "", nom: "", prenom: "", lignes: [], prix: 0)
         recherche = ""; trouves = []
         etape = 1

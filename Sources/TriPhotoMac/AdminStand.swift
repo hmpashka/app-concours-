@@ -1,4 +1,6 @@
+import CryptoKit
 import Foundation
+import Security
 import TriPhotoCommun
 
 /// Connexion à l'admin ACTUEL du stand (serveur local Symfony / Sonata, https://190.160.40.5/admin), pour la boîte
@@ -15,12 +17,13 @@ final class ClientAdminStand: NSObject, URLSessionDelegate, @unchecked Sendable 
     private var connecte = false
 
     enum Erreur: LocalizedError {
-        case injoignable(String), refuse, page(Int)
+        case injoignable(String), refuse, page(Int), certificat
         var errorDescription: String? {
             switch self {
             case .injoignable(let t): return "admin injoignable (\(t)) : ce Mac est-il branché sur le réseau du stand ?"
             case .refuse: return "identifiant ou mot de passe refusé par l'admin"
             case .page(let c): return "réponse \(c) de l'admin"
+            case .certificat: return "le certificat de l'admin a changé : connexion refusée, mot de passe pas envoyé. Si le serveur du stand a été réinstallé : Réglages 9 › « Oublier le certificat »."
             }
         }
     }
@@ -46,14 +49,51 @@ final class ClientAdminStand: NSObject, URLSessionDelegate, @unchecked Sendable 
 
     deinit { session?.invalidateAndCancel() }
 
+    /// Certificat fait maison : accepté seulement s'il est CELUI vu la première fois pour cette adresse (empreinte
+    /// gardée sur ce Mac). Un autre certificat (machine qui se fait passer pour l'admin) est refusé avant d'envoyer
+    /// le mot de passe. Serveur réinstallé : Réglages 9 › « Oublier le certificat ».
     func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
                     completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-        if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-           challenge.protectionSpace.host == base.host, let t = challenge.protectionSpace.serverTrust {
-            completionHandler(.useCredential, URLCredential(trust: t))
-        } else {
+        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+              let host = base.host, challenge.protectionSpace.host == host,
+              let t = challenge.protectionSpace.serverTrust else {
             completionHandler(.performDefaultHandling, nil)
+            return
         }
+        // certificat valide pour macOS : rien de spécial
+        if SecTrustEvaluateWithError(t, nil) { completionHandler(.useCredential, URLCredential(trust: t)); return }
+        guard let e = Self.empreinte(t) else { completionHandler(.cancelAuthenticationChallenge, nil); return }
+        let cle = Self.cleEmpreinte(host)
+        if let connue = UserDefaults.standard.string(forKey: cle) {
+            if connue == e {
+                completionHandler(.useCredential, URLCredential(trust: t))
+            } else {
+                certificatChange = true
+                completionHandler(.cancelAuthenticationChallenge, nil)
+            }
+        } else {
+            UserDefaults.standard.set(e, forKey: cle)      // première fois : on retient ce certificat
+            completionHandler(.useCredential, URLCredential(trust: t))
+        }
+    }
+
+    /// Vrai si le certificat présenté n'est plus celui retenu (la requête a été refusée).
+    private(set) var certificatChange = false
+
+    static func cleEmpreinte(_ host: String) -> String { "empreinte-admin-stand-" + host }
+
+    /// Oublie le certificat retenu pour cette adresse (serveur du stand réinstallé).
+    static func oublierCertificat(adresse: String) {
+        var a = adresse.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !a.lowercased().hasPrefix("http") { a = "https://" + a }
+        if let h = URL(string: a)?.host { UserDefaults.standard.removeObject(forKey: cleEmpreinte(h)) }
+    }
+
+    /// SHA-256 du certificat du serveur (le premier de la chaîne), en hexadécimal.
+    static func empreinte(_ t: SecTrust) -> String? {
+        guard let chaine = SecTrustCopyCertificateChain(t) as? [SecCertificate], let c = chaine.first else { return nil }
+        let d = SecCertificateCopyData(c) as Data
+        return SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined()
     }
 
     private func obtenir(_ chemin: String, requete: [URLQueryItem] = []) async throws -> (Data, HTTPURLResponse) {
@@ -63,6 +103,7 @@ final class ClientAdminStand: NSObject, URLSessionDelegate, @unchecked Sendable 
             let (d, r) = try await session.data(from: c.url!)
             return (d, r as! HTTPURLResponse)
         } catch {
+            if certificatChange { throw Erreur.certificat }
             throw Erreur.injoignable(error.localizedDescription)
         }
     }
@@ -81,7 +122,10 @@ final class ClientAdminStand: NSObject, URLSessionDelegate, @unchecked Sendable 
         r.httpBody = champs.map { "\($0.0)=\($0.1.addingPercentEncoding(withAllowedCharacters: autorises) ?? "")" }
             .joined(separator: "&").data(using: .utf8)
         let reponse: URLResponse
-        do { (_, reponse) = try await session.data(for: r) } catch { throw Erreur.injoignable(error.localizedDescription) }
+        do { (_, reponse) = try await session.data(for: r) } catch {
+            if certificatChange { throw Erreur.certificat }
+            throw Erreur.injoignable(error.localizedDescription)
+        }
         // refusé : Symfony renvoie vers /admin/login
         if let u = reponse.url?.path, u.hasSuffix("/login") { throw Erreur.refuse }
         connecte = true

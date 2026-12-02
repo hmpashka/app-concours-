@@ -475,6 +475,11 @@ struct ReglagesView: View {
                     .buttonStyle(BoutonStyle()).disabled(testAdminEnCours)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(etat.boiteNoire.etatAdmin).font(.system(size: 11)).foregroundStyle(Theme.texteDiscret)
+                        if etat.boiteNoire.etatAdmin.contains("certificat") {
+                            Button("Oublier le certificat") { ClientAdminStand.oublierCertificat(adresse: etat.reglages.adresseAdminStand) }
+                                .buttonStyle(BoutonPlat()).font(.system(size: 11))
+                                .help("À faire seulement si le serveur du stand a été réinstallé : le prochain certificat vu sera retenu.")
+                        }
                         if !etat.boiteNoire.champsAdmin.isEmpty {
                             Text("Champs lus : " + etat.boiteNoire.champsAdmin.joined(separator: ", "))
                                 .font(.system(size: 10)).foregroundStyle(Theme.texteTresDiscret).textSelection(.enabled)
