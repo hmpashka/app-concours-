@@ -327,7 +327,7 @@ struct LiaisonsView: View {
                     .font(.system(size: 13)).foregroundStyle(Theme.texteDiscret)
                     .fixedSize(horizontal: false, vertical: true).padding(.leading, 19)
                 if ouverte == x.id {
-                    Frise(coupures: suivi.coupuresDuJour(x.id)).padding(.leading, 19).padding(.top, 4)
+                    FriseLiaison(coupures: suivi.coupuresDuJour(x.id)).padding(.leading, 19).padding(.top, 4)
                         .transition(reduire ? .opacity : .opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
                 }
             }
@@ -350,7 +350,7 @@ struct LiaisonsView: View {
                             Text(x.detail).font(.system(size: 12)).foregroundStyle(Theme.texteTresDiscret).lineLimit(1).monospacedDigit()
                         }
                         if ouverte == x.id {
-                            Frise(coupures: suivi.coupuresDuJour(x.id)).padding(.leading, 17)
+                            FriseLiaison(coupures: suivi.coupuresDuJour(x.id)).padding(.leading, 17)
                                 .transition(.opacity)
                         }
                     }
@@ -369,7 +369,7 @@ struct LiaisonsView: View {
 }
 
 /// La journée d'une liaison, de 7 h à maintenant (au moins 19 h) : vert = marche, rouge = coupure.
-struct Frise: View {
+struct FriseLiaison: View {
     var coupures: [CoupureLiaison]
 
     var body: some View {
