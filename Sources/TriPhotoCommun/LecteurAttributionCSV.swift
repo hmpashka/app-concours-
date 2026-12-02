@@ -10,6 +10,17 @@ public enum LecteurAttributionCSV {
         return lire(d)
     }
 
+    /// Fichier de la clôture (Lamapix : en-tête « TYPE;CHP1… » ou « HMV;CHP1… », lignes « HMV; ») plutôt que celui
+    /// du début (sans en-tête). Ne lit que le début du fichier.
+    public static func estFichierDeFin(_ url: URL) -> Bool {
+        guard let fh = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? fh.close() }
+        let d = (try? fh.read(upToCount: 4096)) ?? Data()
+        let t = (String(data: d, encoding: .isoLatin1) ?? "").uppercased()
+        return t.hasPrefix("TYPE;") || t.hasPrefix("HMV;") || t.contains("\nHMV;") || t.contains("\rHMV;")
+            || t.contains(";CHP1")
+    }
+
     public static func lire(_ donnees: Data) -> [String: [String]] {
         let texte = String(data: donnees, encoding: .utf8)
             ?? String(data: donnees, encoding: .windowsCP1252)

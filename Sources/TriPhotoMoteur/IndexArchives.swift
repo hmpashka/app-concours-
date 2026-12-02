@@ -1065,10 +1065,16 @@ public final class IndexeurArchives: @unchecked Sendable {
                     .sorted { $0.lastPathComponent < $1.lastPathComponent }
                 // + ceux du dossier des CSV qui ressemblent le plus à ce concours (date proche, mots du nom), du plus
                 //   ancien au plus récent : le plus récent l'emporte
+                //   (HUGO 02/12/2026 : celui du stand ET celui de Lamapix « HMV », souvent datés de jours différents
+                //   — le 1er jour et le dernier — : les deux sont pris ; un autre concours du même endroit le même
+                //   week-end, qui a moins de mots en commun, ne l'est pas)
                 let notes = catalogue.compactMap { c in RapprochementCSV.note(concours: rel, csv: c.nom).map { (c, $0) } }
                 if let meilleure = notes.map(\.1).max() {
-                    csvs += notes.filter { $0.1 == meilleure }.map(\.0).sorted { $0.modif < $1.modif }.map(\.url)
+                    csvs += notes.filter { $0.1 > meilleure - 10 }.map(\.0).sorted { $0.modif < $1.modif }.map(\.url)
                 }
+                // le fichier de fin (Lamapix, lignes « HMV ») passe en dernier : il l'emporte sur celui du début
+                // (engagés terrain, corrections) ; chacun apporte les couples que l'autre n'a pas
+                csvs = csvs.filter { !LecteurAttributionCSV.estFichierDeFin($0) } + csvs.filter { LecteurAttributionCSV.estFichierDeFin($0) }
                 var signature = ""
                 for u in csvs {
                     let d = (try? u.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate?.timeIntervalSince1970) ?? 0
