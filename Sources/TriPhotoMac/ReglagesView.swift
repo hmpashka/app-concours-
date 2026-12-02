@@ -419,7 +419,7 @@ struct ReglagesView: View {
                                                : etat.archives.message)
                 .font(.system(size: 11)).foregroundStyle(Theme.texteDiscret)
             Divider()
-            Text("Serveur de vente du stand : les packs y partent tout seuls, on les encaisse au comptoir (appli Comptoir avec le lecteur Zettle, ou espèces) et Groom Pix prévient quand un pack est payé.")
+            Text("Serveur de vente du stand : les packs y partent tout seuls, on les encaisse au comptoir (appli Comptoir avec le lecteur Zettle, ou espèces) et Groom Pix prévient quand un pack est payé. L'appli Comptoir (iPad) prend cette adresse et ce jeton toute seule, sur le même wifi.")
                 .font(.system(size: 11)).foregroundStyle(Theme.texteDiscret).fixedSize(horizontal: false, vertical: true)
             Ligne("Adresse du serveur") {
                 TextField("192.168.1.10 (vide : les packs restent dans Groom Pix)", text: $etat.reglages.adresseServeurVente)

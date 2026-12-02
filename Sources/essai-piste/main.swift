@@ -48,6 +48,8 @@ chercheur.browseResultsChangedHandler = { resultats, _ in
             print("THÈME \(t)")
         case .stand(let st):
             print("STAND · \(st.epreuves.count) épreuves · \(st.sansPhoto) sans photo · équipe \(st.equipe.map { "\($0.piste) \($0.nom) (\($0.etat))" }.joined(separator: ", ")) · alertes \(st.alertes.map(\.texte).joined(separator: " | "))")
+        case .serveurVente(let adresse, let jeton):
+            print("SERVEUR DE VENTE \(adresse.isEmpty ? "pas réglé" : adresse) · jeton \(jeton.isEmpty ? "absent" : "présent")")
         case .mac(let version, let app):
             print("MAC · lien v\(version) · app \(app)" + (LienPiste.avertissement(iPhone: LienPiste.version, mac: version).map { " · ⚠︎ \($0)" } ?? ""))
         }

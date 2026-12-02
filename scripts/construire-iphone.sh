@@ -69,7 +69,7 @@ APP="$DD/Build/Products/Debug-iphoneos/Groom Pix.app"
 echo "Prêt : $APP"
 
 if [ "${1:-}" = "installer" ]; then
-  ID="$(xcrun devicectl list devices 2>/dev/null | awk '/available|connected/ && /iPhone/ {for(i=1;i<=NF;i++) if ($i ~ /^[0-9A-F-]{36}$/) print $i}' | head -1)"
+  ID="$(xcrun devicectl list devices 2>/dev/null | awk '/available|connected/ && !/unavailable/ && /iPhone/ && /physical/ {for(i=1;i<=NF;i++) if ($i ~ /^[0-9A-F]+-[0-9A-F-]+$/ && length($i) >= 25) print $i}' | head -1)"
   [ -n "$ID" ] || { echo "Aucun iPhone branché et déverrouillé."; exit 1; }
   xcrun devicectl device install app --device "$ID" "$APP"
 fi

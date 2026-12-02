@@ -7,8 +7,9 @@ public enum LienPiste {
     public static let service = "_triphoto._tcp"
     /// Version du langage entre le Mac et les iPhone. À augmenter dès qu'un message est ajouté ou changé :
     /// le Mac et l'iPhone se la donnent en se connectant, et chacun prévient si l'autre est plus ancien.
-    /// 1 : jusqu'au 29/11/2026 ; 2 : mode « Stand » (30/11/2026) et version du Mac envoyée à l'iPhone.
-    public static let version = 2
+    /// 1 : jusqu'au 29/11/2026 ; 2 : mode « Stand » (30/11/2026) et version du Mac envoyée à l'iPhone ;
+    /// 3 : appli Comptoir (02/12/2026), qui demande au Mac l'adresse et le jeton du serveur de vente.
+    public static let version = 3
 
     /// Phrase à montrer quand le Mac et l'iPhone ne parlent pas la même version (nil : tout va bien).
     public static func avertissement(iPhone: Int, mac: Int) -> String? {
@@ -39,6 +40,9 @@ public enum DepuisPiste: Codable, Sendable, Equatable {
     case jeton(sorte: String, valeur: String, production: Bool)
     /// Qui utilise l'app (HUGO 30/11/2026) : photographe sur une piste (l'app de toujours) ou stand (le récap).
     case role(stand: Bool)
+    /// Appli Comptoir (iPad ou iPhone + lecteur Zettle, HUGO 02/12/2026) : demande l'adresse et le jeton du serveur
+    /// de vente réglés dans Groom Pix, pour n'avoir rien à régler sur l'iPad. Pas un photographe : rien d'autre ne lui est envoyé.
+    case comptoir(appareil: String)
 }
 
 // MARK: - Mac → iPhone
@@ -61,6 +65,8 @@ public enum VersPiste: Codable, Sendable, Equatable {
     /// Version du Mac (envoyée après chaque « bonjour ») : `version` = LienPiste.version du Mac,
     /// `app` = version de l'app Mac (« 2026.11.30 · 42b201f »). Un iPhone plus ancien ignore ce message.
     case mac(version: Int, app: String)
+    /// Réponse à `.comptoir` : le serveur de vente réglé dans Groom Pix (adresse vide : pas encore réglé).
+    case serveurVente(adresse: String, jeton: String)
 }
 
 /// Le récap du stand sur l'iPhone : épreuves, équipe, alertes. Rien à régler, rien à trier : quelques Ko, envoyés

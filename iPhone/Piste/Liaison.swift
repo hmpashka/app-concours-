@@ -194,6 +194,8 @@ final class Liaison: ObservableObject {
             stand = st
         case .mac(let version, let app):
             versionMac = (version, app)
+        case .serveurVente:
+            break                                   // pour l'appli Comptoir seulement
         }
     }
 

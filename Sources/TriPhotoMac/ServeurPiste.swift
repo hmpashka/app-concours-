@@ -24,6 +24,9 @@ final class ServeurPiste: ObservableObject {
         /// Mode « Stand » (HUGO 30/11/2026) : reçoit le récap au lieu de l'écran Direct d'une piste.
         var stand = false
         var dernierStand: StandPiste?
+        /// Appli Comptoir (02/12/2026) : reçoit seulement le thème et le serveur de vente.
+        var comptoir = false
+        var dernierServeurVente: [String]?
         /// Version du langage annoncée par l'iPhone (0 : pas encore dite).
         var version = 0
         /// Phrase à montrer si cet iPhone et ce Mac n'ont pas la même version (nil : tout va bien).
@@ -63,6 +66,8 @@ final class ServeurPiste: ObservableObject {
     var chercherClients: (String) -> [ClientTrouve] = { _ in [] }
     var commandesDuConcours: () -> [Commande] = { [] }
     var enregistrerCommande: ((Commande) -> Void)?
+    /// Serveur de vente réglé dans Groom Pix (adresse, jeton), donné à l'appli Comptoir.
+    var serveurVente: () -> (adresse: String, jeton: String) = { ("", "") }
 
     private var ecoute: NWListener?
     private var minuterie: Timer?
@@ -182,6 +187,15 @@ final class ServeurPiste: ObservableObject {
             let c = connectes[i]
             if !c.appareil.isEmpty { APNs.partage.misAJour(nom: c.nom, appareil: c.appareil, piste: stand ? ServeurPiste.pisteStand : c.piste) }
             actualiser()
+        case .comptoir(let appareil):
+            let nouveau = !connectes[i].comptoir
+            connectes[i].comptoir = true
+            connectes[i].appareil = appareil
+            connectes[i].dernierServeurVente = nil
+            if nouveau { JournalTechnique.partage.noter("Comptoir", appareil) }
+            connectes[i].canal.envoyer(.mac(version: LienPiste.version, app: VersionApp.texte))
+            connectes[i].canal.envoyer(.theme(ChoixTheme.courant.code))
+            actualiser()
         case .alerteVue(let boitier, _):
             alerteVue?(boitier)
         case .chercherClient(let texte):
@@ -299,8 +313,17 @@ final class ServeurPiste: ObservableObject {
         let commandes = connectes.isEmpty ? [] : commandesDuConcours()
         let stand = connectes.contains(where: \.stand) ? fabriquerStand(r, reg) : nil
         alertePause(r)
+        let vente = serveurVente()
         for i in connectes.indices {
             let c = connectes[i]
+            if c.comptoir {
+                // l'appli Comptoir : le serveur de vente seulement (renvoyé dès qu'il change dans les réglages)
+                if c.dernierServeurVente != [vente.adresse, vente.jeton] {
+                    c.canal.envoyer(.serveurVente(adresse: vente.adresse, jeton: vente.jeton))
+                    connectes[i].dernierServeurVente = [vente.adresse, vente.jeton]
+                }
+                continue
+            }
             if c.dernierAccueil != accueil {
                 c.canal.envoyer(.accueil(accueil))
                 connectes[i].dernierAccueil = accueil

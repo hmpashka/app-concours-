@@ -138,8 +138,8 @@ struct MessagesView: View {
             }
             ForEach(serveur.connectes) { c in
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(c.nom.isEmpty ? "iPhone (pas encore choisi)" : c.nom).font(.system(size: 13, weight: .semibold))
-                    Text([c.piste.isEmpty ? "piste pas choisie" : c.piste, c.appareil,
+                    Text(c.comptoir ? "Comptoir (encaissement Zettle)" : c.nom.isEmpty ? "iPhone (pas encore choisi)" : c.nom).font(.system(size: 13, weight: .semibold))
+                    Text([c.comptoir ? "" : c.piste.isEmpty ? "piste pas choisie" : c.piste, c.appareil,
                           "depuis \(c.depuis.formatted(date: .omitted, time: .shortened))"].filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(.system(size: 11)).foregroundStyle(Theme.texteDiscret)
                     if let a = c.avertissement {

@@ -17,4 +17,15 @@ final class VersionLienTests: XCTestCase {
         let relu = try JSONDecoder().decode(VersPiste.self, from: JSONEncoder().encode(m))
         XCTAssertEqual(relu, m)
     }
+
+    /// L'appli Comptoir (projet à part, sans TriPhotoCommun) lit et écrit ces lignes à la main : leur forme ne doit pas changer.
+    func testMessagesComptoirGardentLeurForme() throws {
+        let demande = try XCTUnwrap(Trames.encoder(DepuisPiste.comptoir(appareil: "iPad")))
+        XCTAssertEqual(String(decoding: demande, as: UTF8.self), "{\"comptoir\":{\"appareil\":\"iPad\"}}\n")
+        let ligne = Data("{\"serveurVente\":{\"adresse\":\"192.168.1.10\",\"jeton\":\"abc\"}}\n".utf8)
+        var t = Trames()
+        XCTAssertEqual(t.recevoir(ligne, comme: VersPiste.self), [.serveurVente(adresse: "192.168.1.10", jeton: "abc")])
+        let theme = try XCTUnwrap(Trames.encoder(VersPiste.theme("graphite")))
+        XCTAssertEqual(String(decoding: theme, as: UTF8.self), "{\"theme\":{\"_0\":\"graphite\"}}\n")
+    }
 }
