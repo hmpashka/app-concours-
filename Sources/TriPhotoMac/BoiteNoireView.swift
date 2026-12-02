@@ -15,13 +15,15 @@ struct BoiteNoireView: View {
     @EnvironmentObject var etat: Etat
     @ObservedObject var boite: BoiteNoire
     @ObservedObject var archives: Archives
+    @ObservedObject var liaisons: SuiviLiaisons
     @Environment(\.accessibilityReduceMotion) private var reduire
 
     enum Vue: String, CaseIterable, Identifiable {
-        case concours = "Concours", cavaliers = "Cavaliers", pics = "Pics de vente", mois = "Par mois"
+        case liaisons = "Liaisons", concours = "Concours", cavaliers = "Cavaliers", pics = "Pics de vente", mois = "Par mois"
         var id: String { rawValue }
         var icone: String {
             switch self {
+            case .liaisons: return "point.3.connected.trianglepath.dotted"
             case .concours: return "calendar"
             case .cavaliers: return "person.2"
             case .pics: return "chart.bar"
@@ -34,7 +36,7 @@ struct BoiteNoireView: View {
         var id: String { rawValue }
     }
 
-    @State private var vue: Vue = .concours
+    @State private var vue: Vue = .liaisons
     @State private var onglet: Onglet = .resume
     @State private var concoursChoisi: String?
     @State private var remorque: String?            // nil : toutes
@@ -131,6 +133,7 @@ struct BoiteNoireView: View {
             ScrollView {
                 Group {
                     switch vue {
+                    case .liaisons: LiaisonsView(suivi: liaisons, remorque: etat.nomRemorque)
                     case .concours: centreConcours
                     case .cavaliers: centreCavaliers
                     case .pics: centrePics
@@ -182,7 +185,9 @@ struct BoiteNoireView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 2) {
                 titreSection("Vue")
-                ForEach(Vue.allCases) { v in element(v.rawValue, choisi: vue == v, icone: v.icone) { vue = v } }
+                ForEach(Vue.allCases) { v in
+                    element(v.rawValue, detail: v == .liaisons && liaisons.enPanne > 0 ? "●" : "", choisi: vue == v, icone: v.icone) { vue = v }
+                }
                 if vue == .concours || vue == .cavaliers {
                     titreSection("Concours")
                     if listeConcours.isEmpty {
@@ -194,6 +199,7 @@ struct BoiteNoireView: View {
                                 choisi: concoursActuel?.id == c.id) { concoursChoisi = c.id }
                     }
                 }
+                if vue != .liaisons {
                 titreSection("Remorque")
                 element("Toutes", choisi: remorque == nil) { remorque = nil }
                 ForEach(remorquesConnues, id: \.self) { r in element(r, choisi: remorque == r) { remorque = r } }
@@ -204,6 +210,7 @@ struct BoiteNoireView: View {
                         element(j.formatted(.dateTime.weekday(.wide).day().locale(Locale(identifier: "fr_FR"))).capitalized,
                                 choisi: jour == j) { jour = j }
                     }
+                }
                 }
             }
             .padding(12)
@@ -586,12 +593,60 @@ struct BoiteNoireView: View {
 
     // MARK: Panneau de droite
 
+    private var coupuresDuJour: some View {
+        LazyVStack(alignment: .leading, spacing: 0) {
+            if liaisons.coupures.isEmpty {
+                Text("Aucune coupure aujourd'hui.").font(.system(size: 11)).foregroundStyle(Theme.texteDiscret).padding(.vertical, 6)
+            }
+            ForEach(liaisons.coupures) { c in
+                HStack(alignment: .top, spacing: 8) {
+                    Text(c.debut.formatted(date: .omitted, time: .shortened)).font(.system(size: 11)).monospacedDigit()
+                        .foregroundStyle(Theme.texteTresDiscret).frame(width: 40, alignment: .leading)
+                    Circle().fill(c.fin != nil ? Theme.ok : (c.grave ? Theme.erreur : Theme.orange)).frame(width: 7, height: 7).padding(.top, 4)
+                    Text(c.fin.map { f in "\(c.nom) revenu après \(max(1, Int(f.timeIntervalSince(c.debut) / 60))) min" } ?? "\(c.nom) : \(c.texte)")
+                        .font(.system(size: 12)).foregroundStyle(Theme.texteDiscret).fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.vertical, 6)
+                Divider().overlay(Theme.bordure)
+            }
+        }
+    }
+
+    /// Objectif du concours en cours (packs), montré sur l'iPad du stand.
+    private var objectif: some View {
+        let id = etat.idConcours
+        let nom = etat.reglages.nomConcours
+        let propose = boite.objectifPropose(concours: id, nom: nom, ventes: toutesVentes)
+        return VStack(alignment: .leading, spacing: 6) {
+            titreSection("Objectif du concours")
+            HStack(spacing: 8) {
+                TextField("0", value: Binding(get: { boite.objectifs[id] ?? 0 },
+                                              set: { boite.fixerObjectif(concours: id, packs: $0) }), format: .number)
+                    .textFieldStyle(.roundedBorder).frame(width: 70).monospacedDigit()
+                Text("packs").font(.system(size: 12)).foregroundStyle(Theme.texteDiscret)
+                if let propose, (boite.objectifs[id] ?? 0) == 0 {
+                    Button("Prendre \(propose)") { boite.fixerObjectif(concours: id, packs: propose) }.buttonStyle(BoutonPlat())
+                        .font(.system(size: 12)).help("Packs vendus au même concours la dernière fois")
+                }
+            }
+            Text(id.isEmpty ? "Démarre un concours pour fixer son objectif." : "Affiché sur l'iPad du stand (anneaux et barre de couleur). 0 : pas d'objectif.")
+                .font(.system(size: 11)).foregroundStyle(Theme.texteTresDiscret).fixedSize(horizontal: false, vertical: true)
+        }
+        .disabled(id.isEmpty)
+    }
+
     private var panneauDroit: some View {
         VStack(alignment: .leading, spacing: 0) {
-            titreSection("Journal de la boîte noire").padding(.horizontal, 14)
-            ScrollView { listeEvenements(evenementsFiltres, limite: 150).padding(.horizontal, 14) }
+            titreSection(vue == .liaisons ? "Coupures du jour" : "Journal de la boîte noire").padding(.horizontal, 14)
+            ScrollView {
+                Group {
+                    if vue == .liaisons { coupuresDuJour } else { listeEvenements(evenementsFiltres, limite: 150) }
+                }
+                .padding(.horizontal, 14)
+            }
             Divider().overlay(Theme.bordure)
             VStack(alignment: .leading, spacing: 6) {
+                objectif
                 titreSection("Exporter")
                 Button { exporterCSV() } label: { Label("Ventes (tableur)", systemImage: "tablecells") }.buttonStyle(BoutonStyle())
                 Button { exporterPDF() } label: { Label("Bilan du concours (PDF)", systemImage: "doc.richtext") }.buttonStyle(BoutonStyle())

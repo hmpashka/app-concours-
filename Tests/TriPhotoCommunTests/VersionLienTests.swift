@@ -68,6 +68,7 @@ final class VersionLienTests: XCTestCase {
         XCTAssertEqual((o["jour"] as? [String: Any])?["total"] as? Double, 130)
         XCTAssertEqual(o["aTrier"] as? Int, 46)
         XCTAssertEqual(((o["equipe"] as? [[String: Any]])?.first)?["etat"] as? String, "ok")
+        XCTAssertEqual((o["anneaux"] as? [String: Any])?["cb"] as? Int, 1, "l'encart du stand : des nombres")
         XCTAssertEqual(LienPiste.version, 5)
     }
 

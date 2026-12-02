@@ -471,6 +471,32 @@ public struct TableauComptoir: Codable, Sendable, Equatable {
         public init(texte: String, grave: Bool) { self.texte = texte; self.grave = grave }
     }
 
+    /// L'encart du stand (HUGO 02/12/2026) : quatre anneaux en NOMBRES (jamais d'euros) et l'objectif du concours.
+    public struct Anneaux: Codable, Sendable, Equatable {
+        /// Packs vendus (hors annulés et ORGA), payés par carte, payés en espèces, pris par l'organisateur.
+        public var packs: Int
+        public var cb: Int
+        public var es: Int
+        public var orga: Int
+        /// Objectif du concours en packs (0 : pas fixé, les anneaux se remplissent sur le plus grand nombre).
+        public var objectif: Int
+        public init(packs: Int = 0, cb: Int = 0, es: Int = 0, orga: Int = 0, objectif: Int = 0) {
+            self.packs = packs; self.cb = cb; self.es = es; self.orga = orga; self.objectif = objectif
+        }
+
+        /// Ventes de tout le concours → anneaux.
+        public static func de(_ v: [VenteNoire], objectif: Int) -> Anneaux {
+            let vivantes = v.filter { !$0.annulee }
+            let ok = vivantes.filter { $0.paiement != .orga }
+            return Anneaux(packs: ok.count, cb: ok.filter { $0.paye && $0.paiement == .cb }.count,
+                           es: ok.filter { $0.paye && $0.paiement == .es }.count,
+                           orga: vivantes.filter { $0.paiement == .orga }.count, objectif: max(0, objectif))
+        }
+
+        /// Part de l'objectif atteinte (0…1+) ; sans objectif : nil.
+        public var avancement: Double? { objectif > 0 ? Double(packs) / Double(objectif) : nil }
+    }
+
     public var concours: String
     /// « du 30 novembre au 2 décembre »
     public var periode: String
@@ -482,16 +508,18 @@ public struct TableauComptoir: Codable, Sendable, Equatable {
     public var epreuves: [Epreuve]
     public var equipe: [Membre]
     public var alertes: [Alerte]
+    /// Absent chez un Mac d'avant le 02/12 au soir (l'iPad garde alors l'ancien tableau).
+    public var anneaux: Anneaux?
 
     public init(concours: String, periode: String, jour: Chiffres, toutConcours: Chiffres, photos: Int, aTrier: Int,
-                sansPhoto: Int, epreuves: [Epreuve], equipe: [Membre], alertes: [Alerte]) {
+                sansPhoto: Int, epreuves: [Epreuve], equipe: [Membre], alertes: [Alerte], anneaux: Anneaux? = nil) {
         self.concours = concours; self.periode = periode; self.jour = jour; self.toutConcours = toutConcours
         self.photos = photos; self.aTrier = aTrier; self.sansPhoto = sansPhoto; self.epreuves = epreuves
-        self.equipe = equipe; self.alertes = alertes
+        self.equipe = equipe; self.alertes = alertes; self.anneaux = anneaux
     }
 
     /// Fait depuis les ventes du concours (packs + admin) et l'état du stand. Épreuves : en cours puis à venir (6 au plus).
-    public static func fabriquer(ventes: [VenteNoire], stand: StandPiste?, maintenant: Date = Date(),
+    public static func fabriquer(ventes: [VenteNoire], stand: StandPiste?, objectif: Int = 0, maintenant: Date = Date(),
                                  calendrier: Calendar = .current) -> TableauComptoir {
         let duJour = ventes.filter { calendrier.isDate($0.date, inSameDayAs: maintenant) }
         let f = DateFormatter()
@@ -515,6 +543,7 @@ public struct TableauComptoir: Codable, Sendable, Equatable {
                                photos: stand?.photos ?? 0, aTrier: stand?.aValider ?? 0, sansPhoto: stand?.sansPhoto ?? 0,
                                epreuves: Array(eps),
                                equipe: (stand?.equipe ?? []).map { Membre(nom: $0.nom, piste: $0.piste, boitiers: $0.boitiers, photos: $0.photos, etat: $0.etat) },
-                               alertes: (stand?.alertes ?? []).prefix(5).map { Alerte(texte: $0.texte, grave: $0.grave) })
+                               alertes: (stand?.alertes ?? []).prefix(5).map { Alerte(texte: $0.texte, grave: $0.grave) },
+                               anneaux: .de(ventes, objectif: objectif))
     }
 }

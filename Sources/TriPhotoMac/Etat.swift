@@ -103,6 +103,8 @@ final class Etat: ObservableObject {
     /// Boîte noire (HUGO 02/12/2026) : tout ce que le stand vit, gardé dans iCloud, avec stats et fiches cavaliers.
     let boiteNoire: BoiteNoire
     var minuterieBoiteNoire: Timer?
+    /// Liaisons OK / pas OK (HUGO 02/12/2026), écran « Liaisons » de la boîte noire.
+    let liaisons = SuiviLiaisons()
     @Published var montrerTerrain = false
     @Published var cloture: GenreCloture?
     /// Fenêtre « Commencer un nouveau concours » / « Rouvrir un concours rangé » (HUGO 26/11).
@@ -237,6 +239,10 @@ final class Etat: ObservableObject {
             let id = self.idConcours
             return self.ventesNoires.filter { $0.concours == id }
         }
+        serveur.objectifDuConcours = { [weak self] in
+            guard let self else { return 0 }
+            return self.boiteNoire.objectifs[self.idConcours] ?? 0
+        }
         serveur.enregistrerCommande = { [weak self] k in self?.archives.enregistrer(k) }   // garde l'état du serveur de vente
         serveur.serveurVente = { [weak self] in (self?.reglages.adresseServeurVente ?? "", self?.jetonServeurVente ?? "") }
         serveur.paiementComptoir = { [weak self] id, p in self?.paiementComptoir(id, p) ?? false }
@@ -245,6 +251,7 @@ final class Etat: ObservableObject {
         suiviVente.demarrer()
         archives.remorqueParDefaut = { Etat.courant?.nomRemorque ?? "" }
         demarrerBoiteNoire()
+        liaisons.demarrer()
         StandsUniFi.partages.demarrer()        // l'UDM de la remorque où le Mac est branché
         Notifieur.partage.surveiller(m) { [weak self] in self?.reglages.silenceBoitierMinutes ?? 5 }
         serveur.demarrer()

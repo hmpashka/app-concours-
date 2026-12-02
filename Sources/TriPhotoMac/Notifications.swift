@@ -16,6 +16,7 @@ enum Evenement: String, CaseIterable, Identifiable, Codable {
     case commande = "Nouvelle commande de pack"
     case paiement = "Pack payé (serveur de vente)"
     case remise = "Remise des prix copiée dans Drive"
+    case liaison = "Liaison en panne (Lightroom, serveur, galerie…)"
     var id: String { rawValue }
 
     /// Écran ouvert par un clic sur la notification.
@@ -24,6 +25,7 @@ enum Evenement: String, CaseIterable, Identifiable, Codable {
         case .incident, .message: return .messages
         case .serie: return .aValider
         case .commande, .paiement: return .commandes
+        case .liaison: return .boiteNoire
         default: return .accueil
         }
     }
@@ -77,6 +79,7 @@ final class Preferences: ObservableObject {
         .commande: .init(affichage: .banniere, son: "Glass", enRush: false),
         .paiement: .init(affichage: .banniere, son: "Purr", enRush: false),
         .remise: .init(affichage: .discret, son: "", enRush: false),
+        .liaison: .init(affichage: .alerte, son: "Basso", enRush: true),
     ]
 
     private struct Stocke: Codable {

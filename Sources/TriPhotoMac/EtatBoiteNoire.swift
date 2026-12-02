@@ -161,6 +161,10 @@ final class BoiteNoire: ObservableObject {
     @Published private(set) var champsAdmin: [String] = []
     /// État de la reprise de l'historique.
     @Published private(set) var etatReprise = ""
+    /// Objectif de chaque concours en packs (« <concours>/objectif.json », commun aux remorques).
+    @Published private(set) var objectifs: [String: Int] = [:]
+
+    private struct ObjectifNoir: Codable { var concours: String; var packs: Int }
     let ecrivain = EcrivainBoiteNoire()
     private(set) var racine: URL
     private var suivi: Task<Void, Never>?
@@ -182,11 +186,13 @@ final class BoiteNoire: ObservableObject {
         let fm = FileManager.default
         var cs: [ConcoursNoir] = []
         var vs: [VenteNoire] = []
+        var obj: [String: Int] = [:]
         if let e = fm.enumerator(at: racine, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
             for case let u as URL in e {
                 switch u.lastPathComponent {
                 case "concours.json": if let c = lireJSON(ConcoursNoir.self, u) { cs.append(c) }
                 case "ventes-admin.json": vs += lireJSON([VenteNoire].self, u) ?? []
+                case "objectif.json": if let o = lireJSON(ObjectifNoir.self, u) { obj[o.concours] = o.packs }
                 default: break
                 }
             }
@@ -199,6 +205,7 @@ final class BoiteNoire: ObservableObject {
             }
         }
         concours = cs.sorted { $0.debut > $1.debut }
+        objectifs = obj
         // une commande reprise de l'historique (rangée par week-end) puis lue pendant son concours : on garde la
         // version rangée dans le vrai concours
         var parId: [String: VenteNoire] = [:]
@@ -207,6 +214,25 @@ final class BoiteNoire: ObservableObject {
             parId[v.id] = v
         }
         ventesAdmin = Array(parId.values)
+    }
+
+    /// Fixe l'objectif d'un concours (0 : pas d'objectif). Écrit tout de suite, l'iPad le reçoit au tour suivant.
+    func fixerObjectif(concours c: String, packs: Int) {
+        guard !c.isEmpty else { return }
+        objectifs[c] = max(0, packs)
+        let d = racine.appendingPathComponent(NomDossier.nettoyer(c), isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        try? JSONEncoder().encode(ObjectifNoir(concours: c, packs: max(0, packs))).write(to: d.appendingPathComponent("objectif.json"), options: .atomic)
+    }
+
+    /// Objectif proposé : les packs vendus au dernier concours du même nom (l'an dernier en général).
+    func objectifPropose(concours c: String, nom: String, ventes: [VenteNoire]) -> Int? {
+        let n = Commandes.normaliser(nom)
+        guard !n.isEmpty else { return nil }
+        let memes = concours.filter { $0.concours != c && Commandes.normaliser($0.nom) == n }.sorted { $0.debut > $1.debut }
+        guard let avant = memes.first else { return nil }
+        let packs = TableauComptoir.Anneaux.de(ventes.filter { $0.concours == avant.concours }, objectif: 0).packs
+        return packs > 0 ? packs : nil
     }
 
     /// Reprise de tout l'historique : commandes de l'admin du stand (si réglé et joignable) et anciens journaux

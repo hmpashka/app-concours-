@@ -72,6 +72,8 @@ final class ServeurPiste: ObservableObject {
     var commandesAEncaisser: () -> [Commande] = { [] }
     /// Pour le tableau de bord de l'appli Comptoir : les ventes du concours en cours (packs + admin du stand).
     var ventesDuConcours: () -> [VenteNoire] = { [] }
+    /// Objectif du concours en packs (0 : pas fixé), pour l'encart de l'iPad.
+    var objectifDuConcours: () -> Int = { 0 }
     var enregistrerCommande: ((Commande) -> Void)?
     /// Serveur de vente réglé dans Groom Pix (adresse, jeton), donné à l'appli Comptoir.
     var serveurVente: () -> (adresse: String, jeton: String) = { ("", "") }
@@ -340,7 +342,7 @@ final class ServeurPiste: ObservableObject {
         let aEncaisser = connectes.contains(where: \.comptoir) ? commandesAEncaisser() : []
         let comptoir = connectes.contains(where: \.comptoir)
         let stand = connectes.contains(where: \.stand) || comptoir ? fabriquerStand(r, reg) : nil
-        let tableau = comptoir ? TableauComptoir.fabriquer(ventes: ventesDuConcours(), stand: stand) : nil
+        let tableau = comptoir ? TableauComptoir.fabriquer(ventes: ventesDuConcours(), stand: stand, objectif: objectifDuConcours()) : nil
         alertePause(r)
         let vente = serveurVente()
         for i in connectes.indices {

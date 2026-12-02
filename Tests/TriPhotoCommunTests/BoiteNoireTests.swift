@@ -193,4 +193,18 @@ final class HistoriqueNoirTests: XCTestCase {
         XCTAssertEqual(LecteurAdminStand.ventes(parStatut: [:], parPaiement: [:], tout: t, depuis: LecteurAdminStand.date("2026-11-28")!,
                                                 concours: "C", nomConcours: "C", remorque: "A").count, 1)
     }
+
+    /// Encart du stand : des nombres, jamais d'euros ; annulées à part ; ORGA compté à part.
+    func testAnneauxDuStand() {
+        func v(_ id: String, _ p: VenteNoire.Paiement, paye: Bool, annulee: Bool = false) -> VenteNoire {
+            VenteNoire(id: id, source: .groomPix, concours: "C", nomConcours: "C", remorque: "A", date: Date(), nom: "Client", prenom: "",
+                       quoi: "Pack", montant: 120, paiement: p, paye: paye, annulee: annulee)
+        }
+        let a = TableauComptoir.Anneaux.de([v("1", .cb, paye: true), v("2", .cb, paye: true), v("3", .es, paye: true),
+                                            v("4", .aucun, paye: false), v("5", .orga, paye: false), v("6", .cb, paye: true, annulee: true)],
+                                           objectif: 10)
+        XCTAssertEqual(a, TableauComptoir.Anneaux(packs: 4, cb: 2, es: 1, orga: 1, objectif: 10))
+        XCTAssertEqual(a.avancement ?? 0, 0.4, accuracy: 0.001)
+        XCTAssertNil(TableauComptoir.Anneaux.de([], objectif: 0).avancement)
+    }
 }
