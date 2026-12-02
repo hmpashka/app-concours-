@@ -84,6 +84,8 @@ struct ReglagesConcours: Codable, Equatable {
     // 1. Concours
     var nomConcours = ""
     var nombreJours = 1
+    /// Le ou les fichiers du concours (XML FFE ou Excel), un par ligne, dans l'ordre (le 1er garde ses numéros,
+    /// le 2e +100, le 3e +200…). Un seul fichier : rien ne change par rapport aux anciens réglages.
     var cheminFFE = ""
     var pistes: [Piste] = [Piste(nom: "Piste 1", photographe: "")]
 
@@ -173,6 +175,12 @@ struct ReglagesConcours: Codable, Equatable {
     var dossierListings = ""             // vide : iCloud Drive › Tri-photo Listings
 
     init() {}
+
+    /// Les fichiers du concours, dans l'ordre.
+    var fichiersFFE: [String] {
+        get { cheminFFE.split(separator: "\n").map(String.init).filter { !$0.isEmpty } }
+        set { cheminFFE = newValue.filter { !$0.isEmpty }.joined(separator: "\n") }
+    }
 
     // Lecture tolérante : un réglage ajouté dans une version suivante prend sa valeur par défaut.
     init(from decoder: Decoder) throws {

@@ -166,26 +166,56 @@ struct ReglagesView: View {
                         value: $etat.reglages.nombreJours, in: 1...10)
             }
             Divider().overlay(Theme.bordure)
-            if let c = etat.concours {
-                HStack(alignment: .top) {
+            // Plusieurs concours le même jour (HUGO 02/12/2026) : un fichier par concours, XML FFE ou Excel.
+            Group {
+            Text("Les fichiers du concours").font(.system(size: 13, weight: .semibold))
+            Text("Un fichier par concours du jour (Hunter, Club, Amateur…) : XML du SIF ou de FFE Compet, ou ton Excel fait à la main quand il n'y a pas de XML. Le 1er garde ses numéros d'épreuve, le 2e prend +100, le 3e +200… (l'Amateur passe en premier tout seul). HM Timing envoie les vrais numéros : l'app retrouve la bonne épreuve d'après le dossard et le cheval.")
+                .font(.system(size: 11)).foregroundStyle(Theme.texteTresDiscret)
+            ForEach(Array(etat.fichiersConcours.enumerated()), id: \.element.id) { i, f in
+                HStack(alignment: .center, spacing: 10) {
+                    Text(f.concours.format.rawValue)
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .background(RoundedRectangle(cornerRadius: 5).fill(Theme.accent.opacity(0.18)))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Fichier FFE : \((etat.reglages.cheminFFE as NSString).lastPathComponent)")
-                            .font(.system(size: 13))
-                        Text("\(c.format.rawValue) · \(c.epreuves.count) épreuves · \(c.nombreEngages) engagés")
+                        Text("\(f.nomFichier) · \(ReunionConcours.genre(f.concours))").font(.system(size: 13))
+                        Text("\(f.concours.epreuves.count) épreuves · \(f.concours.nombreEngages) engagés\(f.dates.isEmpty ? "" : " · " + f.dates) · \(f.numeros)")
                             .font(.system(size: 12)).foregroundStyle(Theme.texteDiscret)
                     }
                     Spacer()
-                    Button("Recharger") { etat.rechargerFFE() }.buttonStyle(BoutonStyle())
-                    Button("Remplacer…") { etat.choisirFichierFFE() }.buttonStyle(BoutonStyle())
-                    Button("Voir les épreuves") { montrerEpreuves = true }.buttonStyle(BoutonStyle(principal: true))
+                    if i > 0 && etat.fichiersConcours.count > 1 {
+                        Button("Mettre en premier") { etat.mettreEnPremier(f.chemin) }
+                            .buttonStyle(BoutonStyle()).disabled(etat.moteur.actif)
+                            .help("Ce fichier garde ses numéros d'épreuve, les autres sont renumérotés (seulement avant de démarrer la journée).")
+                    }
+                    Button("Retirer") { etat.retirerFichierFFE(f.chemin) }.buttonStyle(BoutonStyle())
                 }
-            } else {
-                HStack {
-                    Text("Aucun fichier FFE chargé (SIF ou FFE Compet, reconnu tout seul).")
+                .padding(8)
+                .background(RoundedRectangle(cornerRadius: 8).stroke(Theme.bordure))
+            }
+            if !etat.reglages.fichiersFFE.isEmpty && etat.fichiersConcours.count < etat.reglages.fichiersFFE.count {
+                Text("Un fichier du concours n'est plus lisible (déplacé ?) : retire-le puis ajoute-le de nouveau.")
+                    .font(.system(size: 12)).foregroundStyle(Theme.erreur)
+            }
+            HStack {
+                if let c = etat.concours {
+                    Text("Total : \(c.epreuves.count) épreuves · \(c.nombreEngages) engagés")
+                        .font(.system(size: 12)).foregroundStyle(Theme.texteDiscret)
+                } else {
+                    Text("Aucun fichier chargé (reconnu tout seul : SIF, FFE Compet ou Excel).")
                         .font(.system(size: 13)).foregroundStyle(Theme.texteDiscret)
-                    Spacer()
-                    Button("Charger le fichier FFE…") { etat.choisirFichierFFE() }.buttonStyle(BoutonStyle(principal: true))
                 }
+                Spacer()
+                if etat.concours != nil {
+                    Button("Recharger") { etat.rechargerFFE() }.buttonStyle(BoutonStyle())
+                    Button("Voir les épreuves") { montrerEpreuves = true }.buttonStyle(BoutonStyle())
+                }
+                Button("Ajouter un fichier… (XML ou Excel)") { etat.choisirFichierFFE() }.buttonStyle(BoutonStyle(principal: true))
+            }
+            if etat.moteur.actif && etat.fichiersConcours.count > 1 {
+                Text("Un fichier ajouté ou rechargé pendant le tri compte à partir du prochain « Démarrer la journée ».")
+                    .font(.system(size: 11)).foregroundStyle(Theme.texteTresDiscret)
+            }
             }
             if let e = etat.erreurFFE {
                 Text(e).font(.system(size: 12)).foregroundStyle(Theme.erreur)
@@ -1009,8 +1039,10 @@ struct EpreuvesView: View {
                 Button("Fermer") { fermer() }.buttonStyle(BoutonStyle()).keyboardShortcut(.cancelAction)
             }
             Table(concours?.epreuves ?? []) {
-                TableColumn("N°") { e in Text(e.numero) }.width(40)
+                TableColumn("N°") { e in Text(e.numero) }.width(44)
+                TableColumn("N° FFE") { e in Text(e.numeroFFE ?? "").foregroundStyle(Theme.texteDiscret) }.width(50)
                 TableColumn("Épreuve") { e in Text(e.nom) }
+                TableColumn("Concours") { e in Text(e.nomConcours ?? "") }.width(80)
                 TableColumn("Date") { e in Text(e.date) }.width(90)
                 TableColumn("Heure") { e in Text(e.heure) }.width(50)
                 TableColumn("Piste") { e in Text(e.piste) }.width(120)

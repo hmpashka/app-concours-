@@ -6,6 +6,8 @@ public enum FormatFFE: String, Codable, Sendable {
     case sif = "SIF"
     /// Export FFE Compet : nom à 9 chiffres, UTF-8, heure de début et piste de chaque épreuve.
     case ffeCompet = "FFE Compet"
+    /// Excel des engagés fait à la main par HUGO (quand il n'y a pas de XML).
+    case excel = "Excel"
 }
 
 /// Un couple engagé dans une épreuve. Seuls le dossard, le cavalier et le cheval sont gardés :
@@ -69,8 +71,16 @@ public struct Epreuve: Codable, Hashable, Identifiable, Sendable {
     /// Nombre d'engagés annoncé par le fichier (FFE Compet), sinon nil.
     public var nombreAnnonce: Int?
     public var engages: [Engage]
+    /// Plusieurs concours le même jour : le numéro d'origine (celui du fichier FFE et de HM Timing) quand l'épreuve
+    /// a été renumérotée (+100 pour le 2e fichier, +200 pour le 3e…). nil : numéro d'origine gardé.
+    public var numeroFFE: String?
+    /// Plusieurs concours le même jour : le concours d'où vient l'épreuve (« Club », « Amateur »…). nil : un seul.
+    public var nomConcours: String?
 
     public var id: String { cle }
+
+    /// Le numéro que HM Timing et le fichier FFE donnent à cette épreuve.
+    public var numeroOrigine: String { numeroFFE ?? numero }
 
     /// Numéro ramené à la forme des codes : « 01 » → « 1 », « 5A » → « 5a ».
     public var cle: String { CodePassage.cle(numero) }

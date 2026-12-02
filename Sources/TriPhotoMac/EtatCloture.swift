@@ -217,10 +217,15 @@ extension Etat {
     var fichierDebutExiste: Bool { FileManager.default.fileExists(atPath: fichierDebut.path) }
 
     func epreuvesEngages() throws -> [EpreuveEngages] {
-        guard !reglages.cheminFFE.isEmpty else {
+        let fichiers = reglages.fichiersFFE
+        guard !fichiers.isEmpty else {
             throw NSError(domain: "TriPhoto", code: 3, userInfo: [NSLocalizedDescriptionKey: "Charge d'abord le fichier FFE."])
         }
-        return try LecteurEngagesFFE.lire(fichier: URL(fileURLWithPath: reglages.cheminFFE))
+        // Plusieurs concours le même jour : mêmes numéros que dans l'app (1er tel quel, 2e +100, 3e +200…).
+        return ReunionConcours.reunir(engages: try fichiers.map { ch in
+            let u = URL(fileURLWithPath: ch)
+            return LecteurExcel.estExcel(u) ? try LecteurExcel.lireEngages(fichier: u) : try LecteurEngagesFFE.lire(fichier: u)
+        })
     }
 
     /// Fichier d'attribution de début de concours (d'après le fichier FFE). Un fichier déjà là est remplacé

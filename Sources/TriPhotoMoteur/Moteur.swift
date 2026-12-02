@@ -333,7 +333,7 @@ public final class Moteur: ObservableObject {
             self.debutJournee = Calendar.current.startOfDay(for: Date())
             self.historique = HistoriqueCodes(dossier: c.journal.deletingLastPathComponent(), jour: Moteur.jourISO(Date()))
             self.message = ""
-            self.chrono = c.chrono.map { Chrono(config: $0) }
+            self.chrono = c.chrono.map { Chrono(config: $0, concours: c.concours) }
             self.suivi = c.travailLightroom.map { SuiviLightroom(dossier: $0) }
             self.galerie = c.galerie.flatMap { $0.adresse.isEmpty ? nil : GalerieStand(config: $0, racine: c.serveur) }
             self.minuterieBoite?.cancel()

@@ -61,6 +61,8 @@ final class Etat: ObservableObject {
     }
     @Published private(set) var concours: Concours?
     @Published var erreurFFE: String?
+    /// Les fichiers du concours tels que lus (pour l'écran Réglages › Concours).
+    @Published var fichiersConcours: [FichierConcoursInfo] = []
 
     let raccourcis = Raccourcis()
     let moteur = Moteur()
@@ -177,6 +179,10 @@ final class Etat: ObservableObject {
         memoire = Memoire(dossier: Etat.dossierMemoire(r))
         archives = Archives(dossier: Etat.dossierListings(r))
         concours = Stockage.lire(Concours.self, nom: "concours.json")
+        fichiersConcours = r.fichiersFFE.enumerated().compactMap { i, ch in
+            (try? Etat.lireFichierConcours(URL(fileURLWithPath: ch)))
+                .map { FichierConcoursInfo(chemin: ch, concours: $0, decalage: ReunionConcours.decalage(place: i)) }
+        }
         concoursRanges = ConcoursRange.tous()
         entrainement = Entrainement()
         if !reglages.dossierReception.isEmpty {
@@ -314,37 +320,100 @@ final class Etat: ObservableObject {
 
     // MARK: - Fichier FFE
 
-    /// Ouvre le sélecteur de fichier puis charge le fichier FFE choisi.
+    /// Ouvre le sélecteur de fichier puis ajoute le ou les fichiers choisis (XML FFE ou Excel fait à la main).
+    /// Plusieurs concours le même jour (Hunter + Club, Club + Amateur…) : un fichier par concours.
     func choisirFichierFFE() {
         let p = NSOpenPanel()
-        p.title = "Fichier FFE du concours"
-        p.message = "Choisis le fichier du SIF (conc….xml) ou de FFE Compet."
-        p.allowedContentTypes = [.xml]
-        p.allowsMultipleSelection = false
-        if p.runModal() == .OK, let url = p.url { chargerFFE(url) }
+        p.title = "Fichiers du concours"
+        p.message = "Choisis le fichier du SIF (conc….xml), de FFE Compet, ou ton Excel (.xlsx). Plusieurs concours le même jour : un fichier par concours."
+        p.allowedContentTypes = [.xml, .commaSeparatedText] + ["xlsx", "xls"].compactMap { UTType(filenameExtension: $0) }
+        p.allowsMultipleSelection = true
+        if p.runModal() == .OK { ajouterFichiersFFE(p.urls) }
     }
 
-    func chargerFFE(_ url: URL) {
-        do {
-            let c = try LecteurFFE.lire(fichier: url)
-            concours = c
-            erreurFFE = nil
-            reglages.cheminFFE = url.path
-            if reglages.nomConcours.isEmpty { reglages.nomConcours = c.nom.capitalized }
-            Stockage.ecrire(c, nom: "concours.json")
-            garderListing()
-        } catch {
-            erreurFFE = error.localizedDescription
+    /// Lit un fichier du concours : XML (SIF ou FFE Compet) ou Excel.
+    static func lireFichierConcours(_ url: URL) throws -> Concours {
+        LecteurExcel.estExcel(url) ? try LecteurExcel.lire(fichier: url) : try LecteurFFE.lire(fichier: url)
+    }
+
+    /// Ajoute des fichiers à ceux du concours. Un Amateur passe en premier (il garde ses numéros, HUGO 02/12/2026),
+    /// sauf si le tri a déjà commencé : les numéros déjà donnés ne bougent plus.
+    func ajouterFichiersFFE(_ urls: [URL]) {
+        var liste = reglages.fichiersFFE
+        for u in urls where !liste.contains(u.path) {
+            do {
+                let c = try Etat.lireFichierConcours(u)
+                if ReunionConcours.estAmateur(c), !moteur.actif,
+                   let premier = liste.first, let cp = try? Etat.lireFichierConcours(URL(fileURLWithPath: premier)),
+                   !ReunionConcours.estAmateur(cp) {
+                    liste.insert(u.path, at: 0)
+                } else {
+                    liste.append(u.path)
+                }
+            } catch {
+                erreurFFE = "\(u.lastPathComponent) : \(error.localizedDescription)"
+                return
+            }
         }
+        appliquerFichiersFFE(liste)
+    }
+
+    /// Ancien nom : un seul fichier, qui REMPLACE les autres (concours rouvert, entraînement…).
+    func chargerFFE(_ url: URL) { appliquerFichiersFFE([url.path]) }
+
+    /// Relit les fichiers dans cet ordre et réunit leurs épreuves (1er tel quel, 2e +100, 3e +200…).
+    func appliquerFichiersFFE(_ chemins: [String]) {
+        var lus: [Concours] = []
+        var infos: [FichierConcoursInfo] = []
+        for (i, ch) in chemins.enumerated() {
+            let u = URL(fileURLWithPath: ch)
+            do {
+                let c = try Etat.lireFichierConcours(u)
+                lus.append(c)
+                infos.append(FichierConcoursInfo(chemin: ch, concours: c, decalage: ReunionConcours.decalage(place: i)))
+            } catch {
+                erreurFFE = "\(u.lastPathComponent) : \(error.localizedDescription)"
+                return
+            }
+        }
+        reglages.fichiersFFE = chemins
+        fichiersConcours = infos
+        erreurFFE = nil
+        guard let c = ReunionConcours.reunir(lus) else {
+            concours = nil
+            try? FileManager.default.removeItem(at: Stockage.dossier.appendingPathComponent("concours.json"))
+            return
+        }
+        concours = c
+        if reglages.nomConcours.isEmpty { reglages.nomConcours = c.nom.capitalized }
+        Stockage.ecrire(c, nom: "concours.json")
+        garderListing()
+    }
+
+    func retirerFichierFFE(_ chemin: String) {
+        appliquerFichiersFFE(reglages.fichiersFFE.filter { $0 != chemin })
+    }
+
+    /// Ce fichier garde ses numéros (passe en premier). Les autres sont renumérotés.
+    func mettreEnPremier(_ chemin: String) {
+        var l = reglages.fichiersFFE.filter { $0 != chemin }
+        l.insert(chemin, at: 0)
+        appliquerFichiersFFE(l)
     }
 
     /// Concours rangé (plus de fichier FFE) ou rouvert (son fichier FFE lu relu).
-    func remplacerConcours(_ c: Concours?) { concours = c }
+    func remplacerConcours(_ c: Concours?) {
+        concours = c
+        fichiersConcours = reglages.fichiersFFE.enumerated().compactMap { i, ch in
+            (try? Etat.lireFichierConcours(URL(fileURLWithPath: ch)))
+                .map { FichierConcoursInfo(chemin: ch, concours: $0, decalage: ReunionConcours.decalage(place: i)) }
+        }
+    }
 
-    /// Recharge le même fichier (après une mise à jour du SIF par exemple).
+    /// Relit les mêmes fichiers (après une mise à jour du SIF par exemple).
     func rechargerFFE() {
-        guard !reglages.cheminFFE.isEmpty else { return choisirFichierFFE() }
-        chargerFFE(URL(fileURLWithPath: reglages.cheminFFE))
+        guard !reglages.fichiersFFE.isEmpty else { return choisirFichierFFE() }
+        appliquerFichiersFFE(reglages.fichiersFFE)
     }
 
     // MARK: - Modèles de concours
@@ -503,5 +572,29 @@ final class Etat: ObservableObject {
             }
         }
         return v
+    }
+}
+
+/// Un fichier du concours, pour l'écran : son concours d'origine et son décalage (+0, +100, +200…).
+struct FichierConcoursInfo: Identifiable, Hashable {
+    var chemin: String
+    var concours: Concours
+    var decalage: Int
+    var id: String { chemin }
+    var nomFichier: String { (chemin as NSString).lastPathComponent }
+
+    /// « numéros 1 à 6 » ou « numéros 1 à 6 → 101 à 106 ».
+    var numeros: String {
+        let n = concours.epreuves.map(\.numero)
+        guard let a = n.first, let b = n.last else { return "aucune épreuve" }
+        let txt = a == b ? "n° \(a)" : "n° \(a) à \(b)"
+        guard decalage > 0 else { return txt + " (gardés)" }
+        let da = ReunionConcours.decaler(a, de: decalage), db = ReunionConcours.decaler(b, de: decalage)
+        return txt + " → " + (da == db ? da : "\(da) à \(db)")
+    }
+
+    var dates: String {
+        let ds = Array(Set(concours.epreuves.map(\.date).filter { !$0.isEmpty })).sorted()
+        return ds.map(FichierEngages.dateFR).joined(separator: ", ")
     }
 }

@@ -232,7 +232,7 @@ public enum FichierEngages {
     }
 
     /// AAAA-MM-JJ → jj/mm/aaaa.
-    static func dateFR(_ iso: String) -> String {
+    public static func dateFR(_ iso: String) -> String {
         let p = iso.prefix(10).split(separator: "-")
         guard p.count == 3 else { return iso }
         return "\(p[2])/\(p[1])/\(p[0])"

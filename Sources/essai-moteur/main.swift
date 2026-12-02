@@ -161,7 +161,13 @@ let serveur = essai.appendingPathComponent("serveur", isDirectory: true)
 for d in [reception, importLR, tampon, serveur] { try! fm.createDirectory(at: d, withIntermediateDirectories: true) }
 
 let cube = try cheminCube.map { try FichierCube(fichier: URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath)) }
-let concours = try cheminFFE.map { try LecteurFFE.lire(fichier: URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath)) }
+// --ffe a.xml,b.xlsx : plusieurs concours le même jour (le 2e +100, le 3e +200…).
+let concours = try cheminFFE.flatMap { liste in
+    ReunionConcours.reunir(try liste.split(separator: ",").map { ch -> Concours in
+        let u = URL(fileURLWithPath: (String(ch) as NSString).expandingTildeInPath)
+        return LecteurExcel.estExcel(u) ? try LecteurExcel.lire(fichier: u) : try LecteurFFE.lire(fichier: u)
+    })
+}
 
 print("Essai du moteur : \(photos.count) photos, dossier d'essai \(essai.path)")
 if let cube { print("  .cube : \(cube.taille)³") }

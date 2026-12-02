@@ -72,9 +72,9 @@ struct MenusTriPhoto: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("Charger le fichier FFE…") { etat.choisirFichierFFE() }
+            Button("Ajouter un fichier du concours…") { etat.choisirFichierFFE() }
                 .raccourci(raccourcis[.chargerFFE])
-            Button("Recharger le fichier FFE") { etat.rechargerFFE() }
+            Button("Recharger les fichiers du concours") { etat.rechargerFFE() }
                 .disabled(etat.reglages.cheminFFE.isEmpty)
             Divider()
             Button("Synchroniser les boîtiers (photo du QR)…") { etat.montrerSynchro = true }

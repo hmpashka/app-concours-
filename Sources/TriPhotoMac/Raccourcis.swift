@@ -29,7 +29,7 @@ enum ActionClavier: String, Codable, CaseIterable, Identifiable {
         case .panneauGauche: return "Afficher / masquer le panneau de gauche"
         case .panneauDroit: return "Afficher / masquer le panneau de droite"
         case .tousLesPanneaux: return "Afficher / masquer tous les panneaux"
-        case .chargerFFE: return "Charger le fichier FFE…"
+        case .chargerFFE: return "Ajouter un fichier du concours…"
         case .entrainement: return "Mode entraînement…"
         }
     }

@@ -239,9 +239,13 @@ final class Chrono {
     private let verrou = NSLock()
     private var _reunis: [Passage]?
     private var _ecartsBoitiers: [String: Double] = [:]
+    /// Plusieurs concours le même jour : HM Timing donne les numéros d'origine, remis ici au numéro de l'app
+    /// (+100, +200…). nil : un seul concours, rien à changer.
+    private var _traducteur: TraducteurEpreuves?
 
-    init(config: ConfigChrono) {
+    init(config: ConfigChrono, concours: Concours? = nil) {
         self.config = config
+        _traducteur = TraducteurEpreuves(concours: concours)
         liens = config.liens.map { LienChrono(config: $0) }
         for l in liens { l.change = { [weak self] in self?.invalider() } }
     }
@@ -279,7 +283,10 @@ final class Chrono {
             }
         }
         if liens.count > 1 { tous.sort { $0.debut < $1.debut } }
-        verrou.lock(); _reunis = tous; verrou.unlock()
+        verrou.lock()
+        if let t = _traducteur { tous = t.traduire(tous) }
+        _reunis = tous
+        verrou.unlock()
         return tous
     }
 
@@ -312,6 +319,11 @@ final class Chrono {
     }
 
     var etats: [EtatLienChrono] { liens.map(\.etat) }
+
+    /// Le fichier FFE a changé en cours de journée (un fichier ajouté ou rechargé) : nouvelle correspondance des épreuves.
+    func regler(concours: Concours?) {
+        verrou.lock(); _traducteur = TraducteurEpreuves(concours: concours); _reunis = nil; verrou.unlock()
+    }
 
     /// Écarts d'heure des boîtiers synchronisés (photo du QR) : heure du boîtier − heure du chrono.
     func regler(ecarts: [String: Double]) { verrou.lock(); _ecartsBoitiers = ecarts; verrou.unlock() }
