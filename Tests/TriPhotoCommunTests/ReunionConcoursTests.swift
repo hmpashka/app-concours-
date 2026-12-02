@@ -97,6 +97,28 @@ final class LecteurExcelTests: XCTestCase {
         XCTAssertEqual(avecDossard[0].date, "2026-12-06")
     }
 
+    /// Même forme que « LISTING VIERGE.xlsx » de HUGO : titres de l'export FFE en ligne 8 qui ne collent pas aux
+    /// données, puis n° ; nom de l'épreuve ; date ; dossard ; cavalier ; club ; cheval ; coach (noms inventés).
+    func testListingViergeDeHugo() {
+        let t = """
+        Liste des engagés:
+        UN LIEU - concours N° 1
+        ;Cavalier(ère);;;;;;;Cheval / Poney
+        N° Epr;Nom;Date;Dép.;Nom;Prénom;Rôle;Num Licence;Club;CRE;Nom;Rôle;Num Sire;Âge;Sexe;Robe;Race;Etat
+        1;CSO CLUB 3;;1;ALICE DUPONT;ECURIE TEST (18);SNOOPY;JEAN COACH
+        1;CSO CLUB 3;;2;BOB MARTIN;ECURIE TEST (18);ROSA;JEAN COACH
+        9;Hunter Club 3;;14;CHLOE PETIT;CENTRE X (45);IRIS;ANNE COACH
+        """
+        let l = LecteurExcel.analyser(LecteurExcel.lireCSV(t))
+        XCTAssertEqual(l.map(\.epreuve), ["1", "1", "9"])
+        XCTAssertEqual(l.map(\.dossard), ["1", "2", "14"])
+        XCTAssertEqual(l[0].cavalier, "ALICE DUPONT")
+        XCTAssertEqual(l[0].cheval, "SNOOPY")
+        XCTAssertEqual(l[2].club, "CENTRE X (45)")
+        XCTAssertEqual(l[2].nomEpreuve, "Hunter Club 3")
+        XCTAssertEqual(Engage(dossard: "1", cavalier: l[0].cavalier, cheval: l[0].cheval).motsCles, ["Alice DUPONT", "SNOOPY"])
+    }
+
     func testColonnes() {
         XCTAssertEqual(LecteurExcel.colonne("N° Épreuve"), .epreuve)
         XCTAssertEqual(LecteurExcel.colonne("Nom de l'épreuve"), .nomEpreuve)

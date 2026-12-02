@@ -155,8 +155,22 @@ public enum LecteurExcel {
             }
             if numerique(a) < numerique(b) { m[.epreuve] = b; m[.nomEpreuve] = a; titres = m }
         }
-        let positions: [Colonne: Int] = titres ?? [.epreuve: 0, .nomEpreuve: 1, .date: 2, .dossard: 3, .nom: 4, .prenom: 5,
-                                                   .club: 9, .cheval: 10]
+        // Sans titres utilisables : deux ordres connus.
+        // - « LISTING VIERGE.xlsx » de HUGO (02/12/2026) : n° épreuve ; nom ; date ; dossard ; cavalier ; club ; cheval ; coach
+        //   (les titres de la ligne 8 sont ceux de l'export FFE et ne correspondent pas : on ne s'y fie pas) ;
+        // - le fichier d'attribution : n° ; nom ; date ; dossard ; NOM ; Prénom ; … ; club (10e) ; cheval (11e).
+        func remplie(_ j: Int) -> Int {
+            tableau.dropFirst(debut).filter { $0.first?.first?.isNumber == true && j < $0.count && !$0[j].isEmpty }.count
+        }
+        let listing: [Colonne: Int] = [.epreuve: 0, .nomEpreuve: 1, .date: 2, .dossard: 3, .cavalier: 4, .club: 5, .cheval: 6]
+        let attribution: [Colonne: Int] = [.epreuve: 0, .nomEpreuve: 1, .date: 2, .dossard: 3, .nom: 4, .prenom: 5, .club: 9, .cheval: 10]
+        var positions: [Colonne: Int]
+        if let t = titres, let ch = t[.cheval], remplie(ch) * 5 >= remplie(t[.dossard] ?? 0) {
+            positions = t
+        } else {
+            if titres != nil { debut = 0 }
+            positions = remplie(10) * 2 < remplie(6) ? listing : attribution
+        }
         var r: [Ligne] = []
         for rangee in tableau.dropFirst(debut) {
             func v(_ c: Colonne) -> String {
