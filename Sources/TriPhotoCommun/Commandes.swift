@@ -208,6 +208,8 @@ public struct Commande: Codable, Sendable, Equatable, Identifiable, Hashable {
     public var vente: EtatVente? = nil
     /// Payée par carte sur l'appli Comptoir (iPad + lecteur Zettle) reliée à Groom Pix, sans serveur de vente (HUGO 02/12/2026).
     public var paiementComptoir: PaiementComptoir? = nil
+    /// Remorque du stand où elle a été prise (nom de l'UDM : « Remorque A »), pour la boîte noire. Nil : ancienne commande.
+    public var remorque: String? = nil
 
     /// Paiement carte fait sur l'appli Comptoir : le lecteur Zettle a accepté ce montant.
     public struct PaiementComptoir: Codable, Sendable, Equatable, Hashable {

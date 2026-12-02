@@ -527,6 +527,9 @@ final class ServeurPiste: ObservableObject {
                            pour: { $0.piste == ServeurPiste.pisteStand && !presents.contains($0.appareil) }, urgent: true)
     }
 
+    /// L'état du stand maintenant (comme le mode Stand des iPhone), pour la boîte noire.
+    func standMaintenant() -> StandPiste { fabriquerStand(resume(), reglages()) }
+
     private func fabriquerStand(_ r: ResumeMoteur, _ reg: ReglagesConcours) -> StandPiste {
         let maintenant = Date()
         let tChrono = r.heureChrono > 0 ? r.heureChrono : maintenant.timeIntervalSince1970

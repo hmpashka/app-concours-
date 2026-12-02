@@ -31,10 +31,14 @@ public final class JournalTechnique: @unchecked Sendable {
         return l.filter { $0.lastPathComponent.hasPrefix("journal-technique-") }.sorted { $0.lastPathComponent > $1.lastPathComponent }
     }
 
+    /// Chaque ligne notée est aussi donnée ici (boîte noire de Groom Pix, gardée dans iCloud). Appelé hors du fil principal.
+    public var ecouteur: (@Sendable (Date, String, String) -> Void)?
+
     /// Note une ligne : « 14:03:12 · NAS · absent ».
     public func noter(_ sujet: String, _ texte: String) {
         let maintenant = Date()
         file.async {
+            self.ecouteur?(maintenant, sujet, texte)
             guard let d = self.dossier else { return }
             let ligne = "\(self.heure.string(from: maintenant)) · \(sujet) · \(texte.replacingOccurrences(of: "\n", with: " "))\n"
             let u = d.appendingPathComponent("journal-technique-\(self.jour.string(from: maintenant)).txt")

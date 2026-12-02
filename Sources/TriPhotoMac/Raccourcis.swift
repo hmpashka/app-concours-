@@ -4,7 +4,7 @@ import SwiftUI
 /// Les actions qui ont un raccourci clavier. La liste grandira avec les étapes (valider, revue…).
 enum ActionClavier: String, Codable, CaseIterable, Identifiable {
     case accueil, aValider, revue, memoire, reglages
-    case messages, commandes, auBureau
+    case messages, commandes, boiteNoire, auBureau
     case panneauGauche, panneauDroit, tousLesPanneaux
     case chargerFFE, entrainement
     case pause, rush, historiqueCodes, testDemarrage, aide
@@ -20,6 +20,7 @@ enum ActionClavier: String, Codable, CaseIterable, Identifiable {
         case .reglages: return "Aller aux réglages"
         case .messages: return "Aller aux messages"
         case .commandes: return "Aller aux commandes"
+        case .boiteNoire: return "Aller à la boîte noire"
         case .auBureau: return "Aller à « Au bureau »"
         case .pause: return "Pause / reprise des envois"
         case .rush: return "Rush : tout envoyer, je reprends au calme"
@@ -36,7 +37,7 @@ enum ActionClavier: String, Codable, CaseIterable, Identifiable {
 
     var famille: String {
         switch self {
-        case .accueil, .aValider, .revue, .memoire, .reglages, .messages, .commandes, .auBureau: return "Écrans"
+        case .accueil, .aValider, .revue, .memoire, .reglages, .messages, .commandes, .boiteNoire, .auBureau: return "Écrans"
         case .panneauGauche, .panneauDroit, .tousLesPanneaux: return "Panneaux"
         case .chargerFFE, .entrainement, .testDemarrage: return "Concours"
         case .pause, .rush, .historiqueCodes, .aide: return "Pendant le tri"
@@ -52,6 +53,7 @@ enum ActionClavier: String, Codable, CaseIterable, Identifiable {
         case .reglages: return Raccourci(touche: ",", commande: true)
         case .messages: return Raccourci(touche: "5", commande: true)
         case .commandes: return Raccourci(touche: "6", commande: true)
+        case .boiteNoire: return Raccourci(touche: "8", commande: true)
         case .auBureau: return Raccourci(touche: "7", commande: true)
         case .pause: return Raccourci(touche: "p", commande: true, majuscule: true)
         case .rush: return Raccourci(touche: "r", commande: true, majuscule: true)

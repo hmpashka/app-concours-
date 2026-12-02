@@ -1,0 +1,270 @@
+import Foundation
+import TriPhotoCommun
+import TriPhotoMoteur
+
+/// Écrit la boîte noire dans iCloud, depuis n'importe quel fil (journal technique, minuterie) :
+/// « Tri-photo Listings/Boîte noire/<concours>/<remorque>/ » :
+/// - concours.json : nom, premier et dernier signe de vie ;
+/// - evenements-<jour>.jsonl : une ligne par événement (le journal technique, en entier) ;
+/// - instantanes-<jour>.jsonl : l'état du stand toutes les 5 min, quand il a changé (photos, épreuves, équipe) ;
+/// - ventes-admin.json : les commandes de l'admin du stand lues pendant ce concours.
+/// Quelques Ko par journée. Rien n'est jamais effacé.
+final class EcrivainBoiteNoire: @unchecked Sendable {
+    private let file = DispatchQueue(label: "groompix.boite-noire", qos: .utility)
+    private var dossier: URL?
+    private var remorque = ""
+    private var dernierInstantane: InstantaneNoir?
+    private var concoursNoir: ConcoursNoir?
+    private let jour: DateFormatter = { let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; return f }()
+
+    static func dossier(racine: URL, concours: String, remorque: String) -> URL {
+        racine.appendingPathComponent(NomDossier.nettoyer(concours.isEmpty ? "sans-concours" : concours), isDirectory: true)
+            .appendingPathComponent(NomDossier.nettoyer(remorque.isEmpty ? "Stand" : remorque), isDirectory: true)
+    }
+
+    private static let encodeur: JSONEncoder = {
+        let e = JSONEncoder()
+        e.dateEncodingStrategy = .iso8601
+        e.outputFormatting = [.sortedKeys]
+        return e
+    }()
+
+    /// Concours et remorque en cours (au démarrage du tri, au changement de réseau).
+    func regler(racine: URL, concours: String, nom: String, remorque: String) {
+        file.async {
+            let d = Self.dossier(racine: racine, concours: concours, remorque: remorque)
+            if d != self.dossier { self.dernierInstantane = nil }
+            self.dossier = d
+            self.remorque = remorque
+            let u = d.appendingPathComponent("concours.json")
+            let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
+            var c = (try? Data(contentsOf: u)).flatMap { try? dec.decode(ConcoursNoir.self, from: $0) }
+                ?? ConcoursNoir(concours: concours, nom: nom, remorque: remorque, debut: Date(), fin: Date())
+            if !nom.isEmpty { c.nom = nom }
+            self.concoursNoir = c
+            self.ecrireConcours()
+        }
+    }
+
+    var debutConcours: Date? { file.sync { concoursNoir?.debut } }
+
+    private func ecrireConcours() {
+        guard let d = dossier, var c = concoursNoir else { return }
+        c.fin = Date()
+        concoursNoir = c
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        try? Self.encodeur.encode(c).write(to: d.appendingPathComponent("concours.json"), options: .atomic)
+    }
+
+    private func ajouter<T: Encodable>(_ v: T, fichier: String) {
+        guard let d = dossier, var data = try? Self.encodeur.encode(v) else { return }
+        data.append(0x0A)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        let u = d.appendingPathComponent(fichier)
+        if let h = try? FileHandle(forWritingTo: u) {
+            defer { try? h.close() }
+            _ = try? h.seekToEnd()
+            try? h.write(contentsOf: data)
+        } else {
+            try? data.write(to: u)
+        }
+    }
+
+    func evenement(_ date: Date, _ sujet: String, _ texte: String) {
+        file.async {
+            self.ajouter(EvenementNoir(date: date, remorque: self.remorque, sujet: sujet, texte: texte),
+                         fichier: "evenements-\(self.jour.string(from: date)).jsonl")
+        }
+    }
+
+    /// Gardé seulement s'il a changé depuis le dernier (sinon : seul « dernier signe de vie » avance).
+    func instantane(_ s: StandPiste) {
+        file.async {
+            let i = InstantaneNoir.depuis(s, remorque: self.remorque)
+            if !i.memeQue(self.dernierInstantane) {
+                self.dernierInstantane = i
+                self.ajouter(i, fichier: "instantanes-\(self.jour.string(from: i.date)).jsonl")
+            }
+            self.ecrireConcours()
+        }
+    }
+
+    /// Les commandes de l'admin lues pendant ce concours : celles déjà gardées sont mises à jour, aucune n'est perdue.
+    func ventesAdmin(_ v: [VenteNoire]) {
+        file.async {
+            guard let d = self.dossier else { return }
+            let u = d.appendingPathComponent("ventes-admin.json")
+            let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
+            var toutes = Dictionary(((try? Data(contentsOf: u)).flatMap { try? dec.decode([VenteNoire].self, from: $0) } ?? [])
+                .map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            let avant = toutes
+            for x in v { toutes[x.id] = x }
+            guard toutes != avant else { return }
+            try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+            try? Self.encodeur.encode(toutes.values.sorted { $0.date < $1.date }).write(to: u, options: .atomic)
+        }
+    }
+}
+
+/// La boîte noire vue depuis l'écran : tous les concours de toutes les remorques, relus depuis iCloud.
+@MainActor
+final class BoiteNoire: ObservableObject {
+    @Published private(set) var concours: [ConcoursNoir] = []
+    @Published private(set) var ventesAdmin: [VenteNoire] = []
+    /// État de la lecture de l'admin du stand (« Lu à 14:05 · 41 commandes », « injoignable… »).
+    @Published private(set) var etatAdmin = ""
+    @Published private(set) var champsAdmin: [String] = []
+    let ecrivain = EcrivainBoiteNoire()
+    private(set) var racine: URL
+    private var suivi: Task<Void, Never>?
+
+    init(racine: URL) { self.racine = racine }
+
+    func changerRacine(_ r: URL) {
+        racine = r
+        relire()
+    }
+
+    private func lireJSON<T: Decodable>(_ type: T.Type, _ u: URL) -> T? {
+        let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
+        return (try? Data(contentsOf: u)).flatMap { try? dec.decode(T.self, from: $0) }
+    }
+
+    /// Relit la liste des concours et toutes les commandes de l'admin (petits fichiers).
+    func relire() {
+        let fm = FileManager.default
+        var cs: [ConcoursNoir] = []
+        var vs: [VenteNoire] = []
+        if let e = fm.enumerator(at: racine, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
+            for case let u as URL in e {
+                switch u.lastPathComponent {
+                case "concours.json": if let c = lireJSON(ConcoursNoir.self, u) { cs.append(c) }
+                case "ventes-admin.json": vs += lireJSON([VenteNoire].self, u) ?? []
+                default: break
+                }
+            }
+        }
+        // fichiers encore dans le nuage : on les demande, ils seront là à la prochaine relecture
+        if let e = fm.enumerator(at: racine, includingPropertiesForKeys: nil, options: []) {
+            for case let u as URL in e where u.lastPathComponent.hasSuffix(".icloud") {
+                let vrai = u.deletingLastPathComponent().appendingPathComponent(String(u.lastPathComponent.dropFirst().dropLast(7)))
+                try? fm.startDownloadingUbiquitousItem(at: vrai)
+            }
+        }
+        concours = cs.sorted { $0.debut > $1.debut }
+        ventesAdmin = vs
+    }
+
+    private func lignes<T: Decodable>(_ type: T.Type, prefixe: String, concours c: String, remorques: [String]) -> [T] {
+        let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
+        var r: [T] = []
+        for rem in remorques {
+            let d = EcrivainBoiteNoire.dossier(racine: racine, concours: c, remorque: rem)
+            let fichiers = ((try? FileManager.default.contentsOfDirectory(at: d, includingPropertiesForKeys: nil)) ?? [])
+                .filter { $0.lastPathComponent.hasPrefix(prefixe) && $0.pathExtension == "jsonl" }
+            for f in fichiers {
+                guard let t = try? String(contentsOf: f, encoding: .utf8) else { continue }
+                for l in t.split(separator: "\n") {
+                    if let x = try? dec.decode(T.self, from: Data(l.utf8)) { r.append(x) }
+                }
+            }
+        }
+        return r
+    }
+
+    func evenements(concours c: String, remorques: [String]) -> [EvenementNoir] {
+        lignes(EvenementNoir.self, prefixe: "evenements-", concours: c, remorques: remorques).sorted { $0.date > $1.date }
+    }
+
+    func instantanes(concours c: String, remorques: [String]) -> [InstantaneNoir] {
+        lignes(InstantaneNoir.self, prefixe: "instantanes-", concours: c, remorques: remorques).sorted { $0.date < $1.date }
+    }
+
+    // MARK: - Admin du stand
+
+    /// Lit l'admin toutes les 5 minutes pendant le concours (LAN du stand seulement, lecture seule).
+    func suivreAdmin(_ etat: Etat) {
+        suivi?.cancel()
+        suivi = Task { [weak self, weak etat] in
+            while !Task.isCancelled {
+                guard let self, let etat else { return }
+                await self.lireAdmin(etat)
+                try? await Task.sleep(nanoseconds: 300 * 1_000_000_000)
+            }
+        }
+    }
+
+    /// Un tour de lecture ; renvoie le texte affiché (aussi pour le bouton « Tester » des réglages).
+    @discardableResult
+    func lireAdmin(_ etat: Etat) async -> String {
+        guard let client = ClientAdminStand(adresse: etat.reglages.adresseAdminStand, identifiant: etat.reglages.identifiantAdminStand,
+                                            motDePasse: etat.motDePasseAdminStand) else {
+            etatAdmin = etat.reglages.adresseAdminStand.isEmpty ? "" : "Mot de passe du compte à saisir"
+            return etatAdmin
+        }
+        let concours = etat.idConcours
+        let nom = etat.reglages.nomConcours
+        let remorque = etat.nomRemorque
+        let depuis = ecrivain.debutConcours.map { Calendar.current.startOfDay(for: $0) } ?? Calendar.current.startOfDay(for: Date())
+        do {
+            let (s, p) = try await client.toutLire()
+            let v = LecteurAdminStand.ventes(parStatut: s, parPaiement: p, depuis: depuis, concours: concours,
+                                             nomConcours: nom, remorque: remorque)
+            champsAdmin = LecteurAdminStand.champs(Array(s.values.joined().prefix(20)))
+            ecrivain.ventesAdmin(v)
+            let f = DateFormatter(); f.dateFormat = "HH:mm"
+            etatAdmin = "Lu à \(f.string(from: Date())) · \(v.count) commande\(v.count > 1 ? "s" : "") depuis le début du concours"
+            JournalTechnique.partage.suivre("Admin du stand", "")
+            relire()
+        } catch {
+            etatAdmin = error.localizedDescription
+            JournalTechnique.partage.suivre("Admin du stand", error.localizedDescription)
+        }
+        return etatAdmin
+    }
+}
+
+// MARK: - Branchement dans l'état de l'app
+
+extension Etat {
+    nonisolated static func dossierBoiteNoire(_ r: ReglagesConcours) -> URL {
+        dossierListings(r).appendingPathComponent("Boîte noire", isDirectory: true)
+    }
+
+    /// La remorque où ce Mac est branché : le nom de l'UDM reconnu (« Remorque A »), sinon le nom du Mac.
+    var nomRemorque: String {
+        if let u = StandsUniFi.partages.udmIci?.nom, !u.isEmpty { return u }
+        return Host.current().localizedName ?? "Mac"
+    }
+
+    /// Toutes les ventes de la boîte noire : packs Groom Pix (iCloud) + commandes de l'admin, rattachées au listing.
+    var ventesNoires: [VenteNoire] {
+        StatsNoires.rattacher(archives.commandes.map(VenteNoire.depuis) + boiteNoire.ventesAdmin, listings: archives.listings)
+    }
+
+    /// Au démarrage : journal technique → boîte noire, état du stand toutes les 5 min, lecture de l'admin.
+    func demarrerBoiteNoire() {
+        let e = boiteNoire.ecrivain
+        JournalTechnique.partage.ecouteur = { d, s, t in e.evenement(d, s, t) }
+        reglerBoiteNoire()
+        boiteNoire.relire()
+        boiteNoire.suivreAdmin(self)
+        minuterieBoiteNoire?.invalidate()
+        minuterieBoiteNoire = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { _ in
+            Task { @MainActor in Etat.courant?.instantaneBoiteNoire() }
+        }
+    }
+
+    /// Concours ou remorque changés.
+    func reglerBoiteNoire() {
+        boiteNoire.ecrivain.regler(racine: Etat.dossierBoiteNoire(reglages), concours: idConcours,
+                                   nom: reglages.nomConcours.isEmpty ? (concours?.nom.capitalized ?? "") : reglages.nomConcours,
+                                   remorque: nomRemorque)
+    }
+
+    func instantaneBoiteNoire() {
+        guard moteur.actif else { return }
+        reglerBoiteNoire()
+        boiteNoire.ecrivain.instantane(serveur.standMaintenant())
+    }
+}

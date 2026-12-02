@@ -175,6 +175,10 @@ struct ReglagesConcours: Codable, Equatable {
     var dossierListings = ""             // vide : iCloud Drive › Tri-photo Listings
     /// Serveur de vente du stand (STANDPHOTO) : les packs y sont envoyés et payés (Zettle, espèces). Jeton : trousseau.
     var adresseServeurVente = ""         // « 192.168.1.10 » ; vide : les packs restent dans Groom Pix
+    /// Admin ACTUEL du stand (Symfony / Sonata) : la boîte noire y lit les commandes, en lecture seule (HUGO 02/12/2026).
+    /// Mot de passe du compte : trousseau « admin-stand ».
+    var adresseAdminStand = ""           // « 190.160.40.5 » ; vide : pas de lecture
+    var identifiantAdminStand = "groompix"
 
     init() {}
 
@@ -275,6 +279,8 @@ struct ReglagesConcours: Codable, Equatable {
         attenteRemiseMinutes = lire(.attenteRemiseMinutes, attenteRemiseMinutes)
         dossierListings = lire(.dossierListings, dossierListings)
         adresseServeurVente = lire(.adresseServeurVente, adresseServeurVente)
+        adresseAdminStand = lire(.adresseAdminStand, adresseAdminStand)
+        identifiantAdminStand = lire(.identifiantAdminStand, identifiantAdminStand)
     }
 
     /// Clés des anciens réglages (un seul chrono), lues une fois pour les reprendre.

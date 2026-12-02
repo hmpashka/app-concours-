@@ -14,6 +14,8 @@ final class Archives: ObservableObject {
     @Published var message = ""
     private(set) var dossier: URL
     private var derniereLecture = Date.distantPast
+    /// Remorque où ce Mac est branché : notée dans chaque commande neuve (boîte noire).
+    var remorqueParDefaut: () -> String = { "" }
 
     nonisolated static var dossierParDefaut: URL {
         FileManager.default.homeDirectoryForCurrentUser
@@ -130,6 +132,11 @@ final class Archives: ObservableObject {
     func enregistrer(_ k: Commande, toucher: Bool = true) -> Bool {
         var n = k
         if toucher { n.majLe = Date() }
+        // commande neuve (prise depuis moins de 12 h) : on note la remorque, une fois pour toutes
+        if (n.remorque ?? "").isEmpty, Date().timeIntervalSince(n.creeeLe) < 12 * 3600 {
+            let r = remorqueParDefaut()
+            if !r.isEmpty { n.remorque = r }
+        }
         n.garderVente(de: commandes.first { $0.id == n.id })
         do {
             try ecrire(n, vers: fichier(n))

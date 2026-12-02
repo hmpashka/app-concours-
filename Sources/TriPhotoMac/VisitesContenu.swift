@@ -163,6 +163,14 @@ enum Visites {
                         titre: "Le détail",
                         texte: "À droite, l'état des détections : la mémoire est prête quand chaque catégorie a assez d'exemples (20 suffisent)."),
         ])
+        case .boiteNoire: return p([
+            EtapeVisite(ecran: .boiteNoire, repere: "boite.vues",
+                        titre: "La boîte noire",
+                        texte: "Tout ce que les stands ont vécu, gardé dans iCloud même stands éteints : ventes (packs et admin du stand), photos, incidents, équipe. À gauche, choisis le concours, la remorque et le jour."),
+            EtapeVisite(ecran: .boiteNoire, repere: "boite.contenu",
+                        titre: "Chiffres, cavaliers et pics de vente",
+                        texte: "« Concours » : la journée en chiffres et en frise. « Cavaliers » : toutes les commandes d'un cavalier, tous concours. « Pics de vente » : quelles épreuves et quelles heures vendent le plus, pour anticiper."),
+        ])
         case .auBureau: return p([
             EtapeVisite(ecran: .auBureau, repere: "bureau.mode",
                         titre: "Au bureau",

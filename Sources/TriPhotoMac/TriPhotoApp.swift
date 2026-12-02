@@ -98,6 +98,7 @@ struct MenusTriPhoto: Commands {
             Button("Messages") { etat.ecran = .messages }.raccourci(raccourcis[.messages])
             Button("Mémoire") { etat.ecran = .memoire }.raccourci(raccourcis[.memoire])
             Button("Commandes") { etat.ecran = .commandes }.raccourci(raccourcis[.commandes])
+            Button("Boîte noire") { etat.ecran = .boiteNoire }.raccourci(raccourcis[.boiteNoire])
             Button("Au bureau") { etat.ecran = .auBureau }.raccourci(raccourcis[.auBureau])
             Button("Réglages") { etat.ecran = .reglages }
         }

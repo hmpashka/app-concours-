@@ -32,6 +32,7 @@ struct ReglagesView: View {
     @State private var testStandEnCours = false
     @State private var testVente: (ok: Bool, texte: String)?
     @State private var testVenteEnCours = false
+    @State private var testAdminEnCours = false
     @State private var section: SectionReglages = .concours
     @State private var montrerEpreuves = false
     @State private var testGalerie = ""
@@ -447,6 +448,37 @@ struct ReglagesView: View {
                         Text(t.ok ? "✓ " + t.texte : t.texte).font(.system(size: 11)).foregroundStyle(t.ok ? Theme.ok : Theme.erreur)
                     } else {
                         TexteSuiviVente(suivi: etat.suiviVente)
+                    }
+                }
+            }
+            Divider()
+            Text("Admin du stand (boîte noire) : Groom Pix lit les commandes de ton admin actuel toutes les 5 minutes, en lecture seule, avec le compte « groompix ». Ce Mac doit être branché sur le réseau du stand.")
+                .font(.system(size: 11)).foregroundStyle(Theme.texteDiscret).fixedSize(horizontal: false, vertical: true)
+            Ligne("Adresse de l'admin") {
+                TextField("190.160.40.5 (vide : pas de lecture)", text: $etat.reglages.adresseAdminStand).textFieldStyle(.roundedBorder)
+            }
+            if !etat.reglages.adresseAdminStand.isEmpty {
+                Ligne("Identifiant") {
+                    TextField("groompix", text: $etat.reglages.identifiantAdminStand).textFieldStyle(.roundedBorder)
+                }
+                Ligne("Mot de passe") {
+                    SecureField("Gardé dans le trousseau du Mac", text: $etat.motDePasseAdminStand).textFieldStyle(.roundedBorder)
+                }
+                HStack(alignment: .top) {
+                    Button(testAdminEnCours ? "Lecture en cours…" : "Tester la lecture") {
+                        testAdminEnCours = true
+                        Task {
+                            await etat.boiteNoire.lireAdmin(etat)
+                            testAdminEnCours = false
+                        }
+                    }
+                    .buttonStyle(BoutonStyle()).disabled(testAdminEnCours)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(etat.boiteNoire.etatAdmin).font(.system(size: 11)).foregroundStyle(Theme.texteDiscret)
+                        if !etat.boiteNoire.champsAdmin.isEmpty {
+                            Text("Champs lus : " + etat.boiteNoire.champsAdmin.joined(separator: ", "))
+                                .font(.system(size: 10)).foregroundStyle(Theme.texteTresDiscret).textSelection(.enabled)
+                        }
                     }
                 }
             }

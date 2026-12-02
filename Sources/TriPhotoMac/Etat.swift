@@ -13,6 +13,7 @@ enum Ecran: String, CaseIterable, Identifiable {
     case messages = "Messages"
     case memoire = "Mémoire"
     case commandes = "Commandes"
+    case boiteNoire = "Boîte noire"
     case auBureau = "Au bureau"
     case reglages = "Réglages"
     var id: String { rawValue }
@@ -54,6 +55,13 @@ final class Etat: ObservableObject {
             if reglages.dossierListings != oldValue.dossierListings {
                 if retourListings { retourListings = false } else { changerDossierListings(depuis: oldValue) }
             }
+            if reglages.dossierListings != oldValue.dossierListings {
+                boiteNoire.changerRacine(Etat.dossierBoiteNoire(reglages))
+                reglerBoiteNoire()
+            }
+            if reglages.adresseAdminStand != oldValue.adresseAdminStand || reglages.identifiantAdminStand != oldValue.identifiantAdminStand {
+                boiteNoire.suivreAdmin(self)
+            }
             if reglages.dossierMemoire != oldValue.dossierMemoire {
                 if retourMemoire { retourMemoire = false } else { changerDossierMemoire(depuis: oldValue) }
             }
@@ -88,6 +96,13 @@ final class Etat: ObservableObject {
     }
     /// Envoi des packs au serveur de vente et lecture des paiements (Zettle, espèces), toutes les 30 s.
     let suiviVente = SuiviServeurVente()
+    /// Mot de passe du compte « groompix » de l'admin du stand (boîte noire) : dans le trousseau du Mac, tapé par HUGO.
+    @Published var motDePasseAdminStand: String = Trousseau.lire("admin-stand") {
+        didSet { Trousseau.ecrire("admin-stand", motDePasseAdminStand) }
+    }
+    /// Boîte noire (HUGO 02/12/2026) : tout ce que le stand vit, gardé dans iCloud, avec stats et fiches cavaliers.
+    let boiteNoire: BoiteNoire
+    var minuterieBoiteNoire: Timer?
     @Published var montrerTerrain = false
     @Published var cloture: GenreCloture?
     /// Fenêtre « Commencer un nouveau concours » / « Rouvrir un concours rangé » (HUGO 26/11).
@@ -184,6 +199,7 @@ final class Etat: ObservableObject {
         reglages = r
         memoire = Memoire(dossier: Etat.dossierMemoire(r))
         archives = Archives(dossier: Etat.dossierListings(r))
+        boiteNoire = BoiteNoire(racine: Etat.dossierBoiteNoire(r))
         concours = Stockage.lire(Concours.self, nom: "concours.json")
         fichiersConcours = r.fichiersFFE.enumerated().compactMap { i, ch in
             (try? Etat.lireFichierConcours(URL(fileURLWithPath: ch)))
@@ -222,6 +238,8 @@ final class Etat: ObservableObject {
         serveur.suivreEnDirect = { m.suivreEnDirect($0) }
         Etat.courant = self
         suiviVente.demarrer()
+        archives.remorqueParDefaut = { Etat.courant?.nomRemorque ?? "" }
+        demarrerBoiteNoire()
         StandsUniFi.partages.demarrer()        // l'UDM de la remorque où le Mac est branché
         Notifieur.partage.surveiller(m) { [weak self] in self?.reglages.silenceBoitierMinutes ?? 5 }
         serveur.demarrer()
