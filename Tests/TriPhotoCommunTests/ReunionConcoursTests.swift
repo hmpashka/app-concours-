@@ -119,6 +119,24 @@ final class LecteurExcelTests: XCTestCase {
         XCTAssertEqual(Engage(dossard: "1", cavalier: l[0].cavalier, cheval: l[0].cheval).motsCles, ["Alice DUPONT", "SNOOPY"])
     }
 
+    /// Les fichiers d'attribution (début et fin) se font aussi depuis l'Excel, comme depuis le XML.
+    func testFichiersDAttributionDepuisExcel() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("listing-essai-\(UUID().uuidString).csv")
+        try Data("""
+        N° Epr;Nom;Date;Dép.;Nom;Prénom
+        1;CSO CLUB 3;06/12/2026;1;ALICE DUPONT;ECURIE TEST (18);SNOOPY;JEAN COACH
+        2;Hunter Club 3;06/12/2026;14;CHLOE PETIT;CENTRE X (45);IRIS;ANNE COACH
+        """.utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let eps = ReunionConcours.reunir(engages: [try LecteurExcel.lireEngages(fichier: url)])
+        let debut = FichierEngages.debut(eps)
+        XCTAssertTrue(debut.contains("1;CSO CLUB 3 DIM;06/12/2026;1;DUPONT;Alice;Cavalier;;;ECURIE TEST 18;SNOOPY;"), debut)
+        XCTAssertTrue(debut.contains("2;Hunter Club 3 DIM;06/12/2026;14;PETIT;Chloe;"), debut)
+        let fin = FichierEngages.cloture(eps, terrain: [])
+        XCTAssertTrue(fin.hasPrefix("TYPE;CHP1"))
+        XCTAssertTrue(fin.contains("HMV;1;CSO CLUB 3 DIM;"))
+    }
+
     func testColonnes() {
         XCTAssertEqual(LecteurExcel.colonne("N° Épreuve"), .epreuve)
         XCTAssertEqual(LecteurExcel.colonne("Nom de l'épreuve"), .nomEpreuve)
