@@ -229,13 +229,17 @@ final class SuiviServeurVente: ObservableObject {
 extension Etat {
     /// Pack payé par carte sur l'appli Comptoir (iPad + lecteur Zettle), sans serveur de vente : écrit dans la commande,
     /// règlement « CB », puis bulle « Pack payé » sur le Mac et sur l'iPhone qui a pris la commande.
-    func paiementComptoir(_ id: String, _ p: Commande.PaiementComptoir) -> Bool {
+    /// Vrai : enregistré (ou déjà reçu). Faux : commande introuvable. nil : écriture ratée, l'iPad doit renvoyer.
+    func paiementComptoir(_ id: String, _ p: Commande.PaiementComptoir) -> Bool? {
         archives.relire(forcer: false)
         guard var k = archives.commandes.first(where: { $0.id == id }) else { return false }
         if k.paiementComptoir != nil { return true }                    // déjà reçu (iPad qui renvoie)
         k.paiementComptoir = p
         k.reglement = .cb
-        archives.enregistrer(k)
+        guard archives.enregistrer(k) else {
+            JournalTechnique.partage.noter("Comptoir", "Paiement carte de \(k.client) pas encore écrit (\(archives.message)) : l'iPad le renverra")
+            return nil
+        }
         if abs(p.montant - k.prix) > 0.009 {
             JournalTechnique.partage.noter("Comptoir", "Pack de \(k.client) : payé \(Commande.euros(p.montant)) au lieu de \(Commande.euros(k.prix))")
         }

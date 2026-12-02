@@ -78,7 +78,7 @@ final class ServeurPiste: ObservableObject {
     /// Serveur de vente réglé dans Groom Pix (adresse, jeton), donné à l'appli Comptoir.
     var serveurVente: () -> (adresse: String, jeton: String) = { ("", "") }
     /// Paiement carte reçu de l'appli Comptoir : écrit dans la commande (faux si la commande est introuvable).
-    var paiementComptoir: ((String, Commande.PaiementComptoir) -> Bool)?
+    var paiementComptoir: ((String, Commande.PaiementComptoir) -> Bool?)?
 
     private var ecoute: NWListener?
     private var minuterie: Timer?
@@ -213,7 +213,10 @@ final class ServeurPiste: ObservableObject {
             let c = connectes[i]
             let p = Commande.PaiementComptoir(montant: montant, reference: reference, recu: recu, carte: carte,
                                               appareil: c.appareil)
-            if paiementComptoir?(id, p) != true {
+            let resultat: Bool? = paiementComptoir.map { $0(id, p) } ?? false
+            // écriture ratée (iCloud plein, dossier absent…) : pas de confirmation, l'iPad renverra le paiement
+            guard let trouve = resultat else { break }
+            if !trouve {
                 // l'argent est encaissé : on le garde au journal même sans commande (supprimée entre-temps…)
                 JournalTechnique.partage.noter("Comptoir", "Paiement carte \(Commande.euros(montant)) réf. \(reference) reçu \(recu) : commande \(id) introuvable")
                 Notifieur.partage.signaler(.erreur, titre: "Paiement carte sans commande",
