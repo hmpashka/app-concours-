@@ -296,14 +296,14 @@ struct LiaisonsView: View {
             HStack(spacing: 12) {
                 Circle().fill(couleur).frame(width: 12, height: 12)
                     .background(Circle().fill(couleur.opacity(0.18)).frame(width: 22, height: 22))
-                Text(phrase).font(.system(size: 26, weight: .semibold)).tracking(-0.4)
+                Text(phrase).font(.system(size: 20, weight: .semibold))
             }
-            Text(sous.joined(separator: " · ")).font(.system(size: 12.5)).foregroundStyle(Theme.texteDiscret).padding(.leading, 24)
+            Text(sous.joined(separator: " · ")).font(.system(size: 12)).foregroundStyle(Theme.texteDiscret).padding(.leading, 24)
         }
     }
 
     private func titre(_ t: String) -> some View {
-        Text(t).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.texteDiscret)
+        Text(t).font(.system(size: 16, weight: .semibold))
             .padding(.top, 24).padding(.bottom, 8).padding(.leading, 2)
     }
 
@@ -318,13 +318,13 @@ struct LiaisonsView: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 10) {
                     Circle().fill(couleur(x.etat)).frame(width: 9, height: 9)
-                    Text(x.nom).font(.system(size: 15, weight: .semibold)).tracking(-0.15)
+                    Text(x.nom).font(.system(size: 13, weight: .semibold))
                     Spacer()
                     Text(depuis.map { "depuis " + $0.formatted(date: .omitted, time: .shortened) } ?? (x.etat == .panne ? "en panne" : "à surveiller"))
                         .font(.system(size: 12)).foregroundStyle(Theme.texteDiscret).monospacedDigit()
                 }
                 Text(x.explication.isEmpty ? x.detail : x.explication)
-                    .font(.system(size: 13)).foregroundStyle(Theme.texteDiscret)
+                    .font(.system(size: 12)).foregroundStyle(Theme.texteDiscret)
                     .fixedSize(horizontal: false, vertical: true).padding(.leading, 19)
                 if ouverte == x.id {
                     FriseLiaison(coupures: suivi.coupuresDuJour(x.id)).padding(.leading, 19).padding(.top, 4)

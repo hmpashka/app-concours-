@@ -168,6 +168,11 @@ struct ReglagesView: View {
                 Stepper("\(etat.reglages.nombreJours) jour\(etat.reglages.nombreJours > 1 ? "s" : "")",
                         value: $etat.reglages.nombreJours, in: 1...10)
             }
+            // L'objectif se fixe à l'ouverture du concours (HUGO 02/12/2026), plus dans la Boîte noire.
+            Ligne("Objectif de ventes") {
+                ChampObjectif(boite: etat.boiteNoire, concours: etat.idConcours, nom: etat.reglages.nomConcours,
+                              ventes: { etat.ventesNoires })
+            }
             Divider().overlay(Theme.bordure)
             // Plusieurs concours le même jour (HUGO 02/12/2026) : un fichier par concours, XML FFE ou Excel.
             Group {
@@ -1295,6 +1300,42 @@ struct TexteSuiviVente: View {
     var body: some View {
         if !suivi.etat.isEmpty {
             Text(suivi.etat).font(.system(size: 11)).foregroundStyle(suivi.ok == false ? Theme.erreur : Theme.texteDiscret)
+        }
+    }
+}
+
+/// Objectif du concours en cours, en packs : affiché sur l'iPad du stand (anneaux et barre de couleur).
+/// « Prendre N » propose les packs vendus au même concours la dernière fois.
+struct ChampObjectif: View {
+    @ObservedObject var boite: BoiteNoire
+    var concours: String
+    var nom: String
+    /// Lu seulement quand le nom change (pas à chaque affichage des Réglages).
+    var ventes: () -> [VenteNoire]
+    @State private var propose: Int?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                TextField("0", value: Binding(get: { boite.objectifs[concours] ?? 0 },
+                                              set: { boite.fixerObjectif(concours: concours, packs: $0) }), format: .number)
+                    .textFieldStyle(.roundedBorder).frame(width: 70).monospacedDigit()
+                Text("packs").font(.system(size: 13)).foregroundStyle(Theme.texteDiscret)
+                if let propose, (boite.objectifs[concours] ?? 0) == 0 {
+                    Button("Prendre \(propose)") { boite.fixerObjectif(concours: concours, packs: propose) }
+                        .buttonStyle(BoutonStyle()).help("Packs vendus au même concours la dernière fois")
+                }
+                Spacer()
+            }
+            Text(concours.isEmpty ? "Donne d'abord un nom au concours (ou ajoute son fichier FFE)."
+                                  : "Montré sur l'iPad du stand. 0 : pas d'objectif.")
+                .font(.system(size: 11)).foregroundStyle(Theme.texteTresDiscret)
+        }
+        .disabled(concours.isEmpty)
+        .task(id: concours + "|" + nom) {
+            try? await Task.sleep(nanoseconds: 400_000_000)     // on attend que la frappe du nom se calme
+            if Task.isCancelled { return }
+            propose = boite.objectifPropose(concours: concours, nom: nom, ventes: ventes())
         }
     }
 }

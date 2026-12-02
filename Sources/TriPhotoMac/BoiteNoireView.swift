@@ -227,7 +227,7 @@ struct BoiteNoireView: View {
         VStack(alignment: .leading, spacing: 16) {
             if let c = concoursActuel {
                 HStack(alignment: .firstTextBaseline, spacing: 14) {
-                    Text(c.nom.isEmpty ? c.id : c.nom).font(Theme.titre(32))
+                    Text(c.nom.isEmpty ? c.id : c.nom).font(.system(size: 20, weight: .semibold))
                     Text(sousTitreConcours(c)).font(.system(size: 12)).foregroundStyle(Theme.texteDiscret).lineLimit(1)
                 }
                 HStack(spacing: 6) {
@@ -279,7 +279,7 @@ struct BoiteNoireView: View {
     }
 
     private func titre(_ t: String) -> some View {
-        Text(t).font(Theme.titre(20)).foregroundStyle(Theme.accent).padding(.top, 4)
+        Text(t).font(.system(size: 16, weight: .semibold)).padding(.top, 4)
     }
 
     private func tuiles(_ c: StatsNoires.Chiffres) -> some View {
@@ -457,7 +457,7 @@ struct BoiteNoireView: View {
 
     private func fiche(_ f: StatsNoires.Fiche) -> some View {
         Carte {
-            Text(f.nomComplet).font(Theme.titre(28))
+            Text(f.nomComplet).font(.system(size: 20, weight: .semibold))
             HStack(spacing: 18) {
                 if !f.mails.isEmpty { Label(f.mails.joined(separator: ", "), systemImage: "envelope").textSelection(.enabled) }
                 if !f.telephones.isEmpty { Label(f.telephones.joined(separator: ", "), systemImage: "phone").textSelection(.enabled) }
@@ -612,29 +612,6 @@ struct BoiteNoireView: View {
         }
     }
 
-    /// Objectif du concours en cours (packs), montré sur l'iPad du stand.
-    private var objectif: some View {
-        let id = etat.idConcours
-        let nom = etat.reglages.nomConcours
-        let propose = boite.objectifPropose(concours: id, nom: nom, ventes: toutesVentes)
-        return VStack(alignment: .leading, spacing: 6) {
-            titreSection("Objectif du concours")
-            HStack(spacing: 8) {
-                TextField("0", value: Binding(get: { boite.objectifs[id] ?? 0 },
-                                              set: { boite.fixerObjectif(concours: id, packs: $0) }), format: .number)
-                    .textFieldStyle(.roundedBorder).frame(width: 70).monospacedDigit()
-                Text("packs").font(.system(size: 12)).foregroundStyle(Theme.texteDiscret)
-                if let propose, (boite.objectifs[id] ?? 0) == 0 {
-                    Button("Prendre \(propose)") { boite.fixerObjectif(concours: id, packs: propose) }.buttonStyle(BoutonPlat())
-                        .font(.system(size: 12)).help("Packs vendus au même concours la dernière fois")
-                }
-            }
-            Text(id.isEmpty ? "Démarre un concours pour fixer son objectif." : "Affiché sur l'iPad du stand (anneaux et barre de couleur). 0 : pas d'objectif.")
-                .font(.system(size: 11)).foregroundStyle(Theme.texteTresDiscret).fixedSize(horizontal: false, vertical: true)
-        }
-        .disabled(id.isEmpty)
-    }
-
     private var panneauDroit: some View {
         VStack(alignment: .leading, spacing: 0) {
             titreSection(vue == .liaisons ? "Coupures du jour" : "Journal de la boîte noire").padding(.horizontal, 14)
@@ -646,7 +623,6 @@ struct BoiteNoireView: View {
             }
             Divider().overlay(Theme.bordure)
             VStack(alignment: .leading, spacing: 6) {
-                objectif
                 titreSection("Exporter")
                 Button { exporterCSV() } label: { Label("Ventes (tableur)", systemImage: "tablecells") }.buttonStyle(BoutonStyle())
                 Button { exporterPDF() } label: { Label("Bilan du concours (PDF)", systemImage: "doc.richtext") }.buttonStyle(BoutonStyle())
@@ -700,7 +676,7 @@ struct BoiteNoireView: View {
 
     private func vide(_ t: String, _ d: String) -> some View {
         VStack(spacing: 6) {
-            Text(t).font(Theme.titre(26))
+            Text(t).font(.system(size: 18, weight: .semibold))
             Text(d).font(.system(size: 12)).foregroundStyle(Theme.texteDiscret).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity).padding(.top, 80)
@@ -768,7 +744,7 @@ struct TuileNoire: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(titre).font(.system(size: 11)).foregroundStyle(Theme.texteDiscret).lineLimit(1)
-            Text(valeur).font(Theme.titre(28)).foregroundStyle(couleur ?? (or ? Theme.accent : Theme.texte))
+            Text(valeur).font(.system(size: 28, weight: .semibold)).monospacedDigit().foregroundStyle(couleur ?? (or ? Theme.accent : Theme.texte))
                 .lineLimit(1).minimumScaleFactor(0.6).monospacedDigit()
             if !detail.isEmpty {
                 Text(detail).font(.system(size: 11)).foregroundStyle(Theme.texteDiscret).lineLimit(1).minimumScaleFactor(0.8)
