@@ -280,13 +280,13 @@ struct BoiteNoireView: View {
         let photos = instantanesFiltres.last?.photos
         let incidents = evenementsFiltres.filter { $0.genre == .alerte }.count
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 6), spacing: 10) {
-            Tuile(titre: "Chiffre", valeur: Commande.euros(c.total), detail: parRem.count > 1 ? parRem.map { "\($0.remorque) \(Commande.euros($0.chiffres.total))" }.joined(separator: " · ") : "", or: true)
-            Tuile(titre: "Commandes", valeur: "\(c.commandes)", detail: "\(c.packs) packs · \(c.admin) admin")
-            Tuile(titre: "Payé", valeur: Commande.euros(c.paye), detail: "CB \(Commande.euros(c.payeCB)) · ES \(Commande.euros(c.payeES))")
-            Tuile(titre: "Reste à encaisser", valeur: Commande.euros(c.reste), detail: "\(c.nbReste) commande\(c.nbReste > 1 ? "s" : "")",
+            TuileNoire(titre: "Chiffre", valeur: Commande.euros(c.total), detail: parRem.count > 1 ? parRem.map { "\($0.remorque) \(Commande.euros($0.chiffres.total))" }.joined(separator: " · ") : "", or: true)
+            TuileNoire(titre: "Commandes", valeur: "\(c.commandes)", detail: "\(c.packs) packs · \(c.admin) admin")
+            TuileNoire(titre: "Payé", valeur: Commande.euros(c.paye), detail: "CB \(Commande.euros(c.payeCB)) · ES \(Commande.euros(c.payeES))")
+            TuileNoire(titre: "Reste à encaisser", valeur: Commande.euros(c.reste), detail: "\(c.nbReste) commande\(c.nbReste > 1 ? "s" : "")",
                   couleur: c.reste > 0 ? Theme.orange : nil)
-            Tuile(titre: "Panier moyen", valeur: Commande.euros(c.panierMoyen.rounded()), detail: c.orga > 0 ? "\(c.orga) ORGA à part" : "")
-            Tuile(titre: photos == nil ? "Incidents" : "Photos", valeur: photos.map { "\($0)" } ?? "\(incidents)",
+            TuileNoire(titre: "Panier moyen", valeur: Commande.euros(c.panierMoyen.rounded()), detail: c.orga > 0 ? "\(c.orga) ORGA à part" : "")
+            TuileNoire(titre: photos == nil ? "Incidents" : "Photos", valeur: photos.map { "\($0)" } ?? "\(incidents)",
                   detail: photos == nil ? "" : "\(incidents) incident\(incidents > 1 ? "s" : "")")
         }
     }
@@ -464,10 +464,10 @@ struct BoiteNoireView: View {
                 }
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
-                Tuile(titre: "Concours vus", valeur: "\(f.concoursVus.count)")
-                Tuile(titre: "Commandes", valeur: "\(f.ventes.filter { !$0.annulee }.count)")
-                Tuile(titre: "Total dépensé", valeur: Commande.euros(f.total), or: true)
-                Tuile(titre: "Dernier achat", valeur: f.derniere.map { $0.formatted(.dateTime.day().month(.abbreviated).locale(Locale(identifier: "fr_FR"))) } ?? "—")
+                TuileNoire(titre: "Concours vus", valeur: "\(f.concoursVus.count)")
+                TuileNoire(titre: "Commandes", valeur: "\(f.ventes.filter { !$0.annulee }.count)")
+                TuileNoire(titre: "Total dépensé", valeur: Commande.euros(f.total), or: true)
+                TuileNoire(titre: "Dernier achat", valeur: f.derniere.map { $0.formatted(.dateTime.day().month(.abbreviated).locale(Locale(identifier: "fr_FR"))) } ?? "—")
             }
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 7) {
                 GridRow { ForEach(["Date", "Concours", "Chevaux", "Quoi", "Montant", ""], id: \.self) { Text($0).font(.system(size: 11)).foregroundStyle(Theme.texteDiscret) } }
@@ -703,7 +703,7 @@ struct BoutonPresse: ButtonStyle {
     }
 }
 
-struct Tuile: View {
+struct TuileNoire: View {
     var titre: String
     var valeur: String
     var detail: String = ""

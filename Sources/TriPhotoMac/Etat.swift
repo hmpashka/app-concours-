@@ -232,6 +232,11 @@ final class Etat: ObservableObject {
             let depuis = Date().addingTimeInterval(-7 * 24 * 3600)
             return self.archives.commandes.filter { $0.creeeLe >= depuis }
         }
+        serveur.ventesDuConcours = { [weak self] in
+            guard let self else { return [] }
+            let id = self.idConcours
+            return self.ventesNoires.filter { $0.concours == id }
+        }
         serveur.enregistrerCommande = { [weak self] k in self?.archives.enregistrer(k) }   // garde l'état du serveur de vente
         serveur.serveurVente = { [weak self] in (self?.reglages.adresseServeurVente ?? "", self?.jetonServeurVente ?? "") }
         serveur.paiementComptoir = { [weak self] id, p in self?.paiementComptoir(id, p) ?? false }

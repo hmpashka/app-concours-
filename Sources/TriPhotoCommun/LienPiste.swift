@@ -9,8 +9,9 @@ public enum LienPiste {
     /// le Mac et l'iPhone se la donnent en se connectant, et chacun prévient si l'autre est plus ancien.
     /// 1 : jusqu'au 29/11/2026 ; 2 : mode « Stand » (30/11/2026) et version du Mac envoyée à l'iPhone ;
     /// 3 : appli Comptoir (02/12/2026), qui demande au Mac l'adresse et le jeton du serveur de vente ;
-    /// 4 : l'appli Comptoir encaisse les packs de Groom Pix par carte, sans serveur de vente (02/12/2026).
-    public static let version = 4
+    /// 4 : l'appli Comptoir encaisse les packs de Groom Pix par carte, sans serveur de vente (02/12/2026) ;
+    /// 5 : tableau de bord de l'appli Comptoir (02/12/2026).
+    public static let version = 5
 
     /// Phrase à montrer quand le Mac et l'iPhone ne parlent pas la même version (nil : tout va bien).
     public static func avertissement(iPhone: Int, mac: Int) -> String? {
@@ -75,6 +76,8 @@ public enum VersPiste: Codable, Sendable, Equatable {
     case packsAEncaisser(liste: [PackAEncaisser])
     /// Réponse à `.paiementComptoir` : le paiement est écrit dans la commande (l'iPad arrête de le renvoyer).
     case paiementEnregistre(id: String)
+    /// Pour l'appli Comptoir : son tableau de bord (chiffres du jour, stand en direct, tout le concours), dès qu'il change.
+    case tableauComptoir(TableauComptoir)
 }
 
 /// Un pack à encaisser au comptoir, tel que l'appli Comptoir l'affiche (projet à part : forme gardée par VersionLienTests).
@@ -404,4 +407,114 @@ public struct EcranVerrouille: Codable, Sendable, Hashable {
 
     /// Avancement de l'épreuve, de 0 à 1.
     public var avancement: Double { engages > 0 ? min(max(Double(partis) / Double(engages), 0), 1) : 0 }
+}
+
+/// Le tableau de bord de l'appli Comptoir (iPad, HUGO 02/12/2026, maquette validée) : les chiffres du jour,
+/// le stand en direct (épreuves, tri, équipe, alertes) et les chiffres de tout le concours. Lecture seule.
+/// Forme simple (lue à la main par l'appli Comptoir, projet à part ; gardée par VersionLienTests).
+public struct TableauComptoir: Codable, Sendable, Equatable {
+    public struct Chiffres: Codable, Sendable, Equatable {
+        public var packs: Int
+        public var chevaux: Int
+        public var total: Double
+        public var payeCarte: Double
+        public var packsCarte: Int
+        public var payeEspeces: Double
+        public var reste: Double
+        public var packsReste: Int
+        public var panierMoyen: Double
+        public init(packs: Int = 0, chevaux: Int = 0, total: Double = 0, payeCarte: Double = 0, packsCarte: Int = 0,
+                    payeEspeces: Double = 0, reste: Double = 0, packsReste: Int = 0, panierMoyen: Double = 0) {
+            self.packs = packs; self.chevaux = chevaux; self.total = total; self.payeCarte = payeCarte
+            self.packsCarte = packsCarte; self.payeEspeces = payeEspeces; self.reste = reste
+            self.packsReste = packsReste; self.panierMoyen = panierMoyen
+        }
+
+        /// Chiffres d'une liste de ventes (annulées et ORGA à part).
+        public static func de(_ v: [VenteNoire]) -> Chiffres {
+            let ok = v.filter { !$0.annulee && $0.paiement != .orga }
+            let c = StatsNoires.chiffres(v)
+            return Chiffres(packs: ok.count, chevaux: ok.reduce(0) { $0 + max(1, $1.chevaux.count) }, total: c.total,
+                            payeCarte: c.payeCB, packsCarte: ok.filter { $0.paye && $0.paiement == .cb }.count,
+                            payeEspeces: c.payeES, reste: c.reste, packsReste: c.nbReste, panierMoyen: c.panierMoyen)
+        }
+    }
+    public struct Epreuve: Codable, Sendable, Equatable {
+        public var numero: String
+        public var nom: String
+        public var piste: String
+        public var engages: Int
+        public var partis: Int
+        /// « aVenir », « enCours »
+        public var statut: String
+        /// « 17:25 » (fin estimée) ou « 17:45 » (départ), vide si inconnu.
+        public var heure: String
+        public init(numero: String, nom: String, piste: String, engages: Int, partis: Int, statut: String, heure: String) {
+            self.numero = numero; self.nom = nom; self.piste = piste; self.engages = engages; self.partis = partis
+            self.statut = statut; self.heure = heure
+        }
+    }
+    public struct Membre: Codable, Sendable, Equatable {
+        public var nom: String
+        public var piste: String
+        public var boitiers: String
+        public var photos: Int
+        /// « ok », « code », « silencieux », « absent »
+        public var etat: String
+        public init(nom: String, piste: String, boitiers: String, photos: Int, etat: String) {
+            self.nom = nom; self.piste = piste; self.boitiers = boitiers; self.photos = photos; self.etat = etat
+        }
+    }
+    public struct Alerte: Codable, Sendable, Equatable {
+        public var texte: String
+        public var grave: Bool
+        public init(texte: String, grave: Bool) { self.texte = texte; self.grave = grave }
+    }
+
+    public var concours: String
+    /// « du 30 novembre au 2 décembre »
+    public var periode: String
+    public var jour: Chiffres
+    public var toutConcours: Chiffres
+    public var photos: Int
+    public var aTrier: Int
+    public var sansPhoto: Int
+    public var epreuves: [Epreuve]
+    public var equipe: [Membre]
+    public var alertes: [Alerte]
+
+    public init(concours: String, periode: String, jour: Chiffres, toutConcours: Chiffres, photos: Int, aTrier: Int,
+                sansPhoto: Int, epreuves: [Epreuve], equipe: [Membre], alertes: [Alerte]) {
+        self.concours = concours; self.periode = periode; self.jour = jour; self.toutConcours = toutConcours
+        self.photos = photos; self.aTrier = aTrier; self.sansPhoto = sansPhoto; self.epreuves = epreuves
+        self.equipe = equipe; self.alertes = alertes
+    }
+
+    /// Fait depuis les ventes du concours (packs + admin) et l'état du stand. Épreuves : en cours puis à venir (6 au plus).
+    public static func fabriquer(ventes: [VenteNoire], stand: StandPiste?, maintenant: Date = Date(),
+                                 calendrier: Calendar = .current) -> TableauComptoir {
+        let duJour = ventes.filter { calendrier.isDate($0.date, inSameDayAs: maintenant) }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "fr_FR")
+        f.dateFormat = "d MMMM"
+        var periode = ""
+        if let a = ventes.map(\.date).min() {
+            periode = calendrier.isDate(a, inSameDayAs: maintenant) ? "aujourd'hui" : "du \(f.string(from: a)) au \(f.string(from: maintenant))"
+        }
+        let h = DateFormatter()
+        h.dateFormat = "HH:mm"
+        let eps = (stand?.epreuves ?? []).filter { $0.statut != "terminee" }
+            .sorted { ($0.statut == "enCours" ? 0 : 1, $0.heure) < ($1.statut == "enCours" ? 0 : 1, $1.heure) }
+            .prefix(6)
+            .map { e in
+                Epreuve(numero: e.numero, nom: e.nom, piste: e.piste, engages: e.engages, partis: e.partis, statut: e.statut,
+                        heure: e.statut == "enCours" ? (e.finEstimee.map { h.string(from: Date(timeIntervalSince1970: $0)) } ?? "") : e.heure)
+            }
+        return TableauComptoir(concours: stand?.concours ?? (ventes.first?.nomConcours ?? ""), periode: periode,
+                               jour: .de(duJour), toutConcours: .de(ventes),
+                               photos: stand?.photos ?? 0, aTrier: stand?.aValider ?? 0, sansPhoto: stand?.sansPhoto ?? 0,
+                               epreuves: Array(eps),
+                               equipe: (stand?.equipe ?? []).map { Membre(nom: $0.nom, piste: $0.piste, boitiers: $0.boitiers, photos: $0.photos, etat: $0.etat) },
+                               alertes: (stand?.alertes ?? []).prefix(5).map { Alerte(texte: $0.texte, grave: $0.grave) })
+    }
 }

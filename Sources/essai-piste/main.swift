@@ -54,6 +54,8 @@ chercheur.browseResultsChangedHandler = { resultats, _ in
             print("PACKS À ENCAISSER \(liste.count) · " + liste.map { "\($0.client) \($0.prix) €" }.joined(separator: " | "))
         case .paiementEnregistre(let id):
             print("PAIEMENT ENREGISTRÉ \(id)")
+        case .tableauComptoir(let t):
+            print("TABLEAU COMPTOIR · jour \(t.jour.packs) packs \(t.jour.total) € · concours \(t.toutConcours.total) € · \(t.epreuves.count) épreuves · \(t.alertes.count) alertes")
         case .mac(let version, let app):
             print("MAC · lien v\(version) · app \(app)" + (LienPiste.avertissement(iPhone: LienPiste.version, mac: version).map { " · ⚠︎ \($0)" } ?? ""))
         }

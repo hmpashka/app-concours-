@@ -28,6 +28,7 @@ final class ServeurPiste: ObservableObject {
         var comptoir = false
         var dernierServeurVente: [String]?
         var derniersPacks: [PackAEncaisser]?
+        var dernierTableau: TableauComptoir?
         /// Version du langage annoncée par l'iPhone (0 : pas encore dite).
         var version = 0
         /// Phrase à montrer si cet iPhone et ce Mac n'ont pas la même version (nil : tout va bien).
@@ -69,6 +70,8 @@ final class ServeurPiste: ObservableObject {
     /// Pour l'appli Comptoir : packs pas payés de TOUS les concours, pris ces 7 derniers jours
     /// (une commande peut être rangée sous un autre listing que le concours ouvert, HUGO 02/12/2026).
     var commandesAEncaisser: () -> [Commande] = { [] }
+    /// Pour le tableau de bord de l'appli Comptoir : les ventes du concours en cours (packs + admin du stand).
+    var ventesDuConcours: () -> [VenteNoire] = { [] }
     var enregistrerCommande: ((Commande) -> Void)?
     /// Serveur de vente réglé dans Groom Pix (adresse, jeton), donné à l'appli Comptoir.
     var serveurVente: () -> (adresse: String, jeton: String) = { ("", "") }
@@ -199,6 +202,7 @@ final class ServeurPiste: ObservableObject {
             connectes[i].appareil = appareil
             connectes[i].dernierServeurVente = nil
             connectes[i].derniersPacks = nil
+            connectes[i].dernierTableau = nil
             if nouveau { JournalTechnique.partage.noter("Comptoir", appareil) }
             connectes[i].canal.envoyer(.mac(version: LienPiste.version, app: VersionApp.texte))
             connectes[i].canal.envoyer(.theme(ChoixTheme.courant.code))
@@ -334,7 +338,9 @@ final class ServeurPiste: ObservableObject {
         let accueil = fabriquerAccueil(r, reg)
         let commandes = connectes.isEmpty ? [] : commandesDuConcours()
         let aEncaisser = connectes.contains(where: \.comptoir) ? commandesAEncaisser() : []
-        let stand = connectes.contains(where: \.stand) ? fabriquerStand(r, reg) : nil
+        let comptoir = connectes.contains(where: \.comptoir)
+        let stand = connectes.contains(where: \.stand) || comptoir ? fabriquerStand(r, reg) : nil
+        let tableau = comptoir ? TableauComptoir.fabriquer(ventes: ventesDuConcours(), stand: stand) : nil
         alertePause(r)
         let vente = serveurVente()
         for i in connectes.indices {
@@ -350,6 +356,10 @@ final class ServeurPiste: ObservableObject {
                 if c.derniersPacks != Array(packs) {
                     c.canal.envoyer(.packsAEncaisser(liste: Array(packs)))
                     connectes[i].derniersPacks = Array(packs)
+                }
+                if let tableau, c.dernierTableau != tableau {
+                    c.canal.envoyer(.tableauComptoir(tableau))
+                    connectes[i].dernierTableau = tableau
                 }
                 continue
             }

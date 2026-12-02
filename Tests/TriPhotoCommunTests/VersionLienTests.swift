@@ -46,6 +46,31 @@ final class VersionLienTests: XCTestCase {
         XCTAssertEqual(String(decoding: ok, as: UTF8.self), "{\"paiementEnregistre\":{\"id\":\"K1\"}}\n")
     }
 
+    /// Tableau de bord de l'appli Comptoir (lien v5) : forme lue à la main par l'appli.
+    func testTableauComptoir() throws {
+        let st = StandPiste(concours: "CSO Essai", photos: 3482, aValider: 46,
+                            epreuves: [.init(numero: "07", nom: "Pro 2", piste: "Piste 1", heure: "15:00", engages: 52, partis: 38,
+                                             statut: "enCours", finEstimee: nil, photos: 900, sansPhoto: []),
+                                       .init(numero: "02", nom: "Club", piste: "Piste 2", heure: "09:00", engages: 30, partis: 30,
+                                             statut: "terminee", finEstimee: nil, photos: 400, sansPhoto: [])],
+                            equipe: [.init(nom: "Léa", piste: "Piste 1", boitiers: "R5-A", photos: 1204, derniere: nil, etat: "ok")],
+                            alertes: [.init(id: "p", texte: "Envois en pause", grave: true)])
+        let v = VenteNoire(id: "gp-1", source: .groomPix, concours: "c", nomConcours: "CSO Essai", remorque: "A", date: Date(),
+                           nom: "A", prenom: "B", chevaux: ["X", "Y"], quoi: "Pack", montant: 130, paiement: .cb, paye: true)
+        let t = TableauComptoir.fabriquer(ventes: [v], stand: st)
+        XCTAssertEqual(t.jour.packs, 1)
+        XCTAssertEqual(t.jour.chevaux, 2)
+        XCTAssertEqual(t.jour.payeCarte, 130)
+        XCTAssertEqual(t.epreuves.map(\.numero), ["07"], "les épreuves finies ne sont pas montrées")
+        let d = try XCTUnwrap(Trames.encoder(VersPiste.tableauComptoir(t)))
+        let j = try XCTUnwrap(JSONSerialization.jsonObject(with: d) as? [String: Any])
+        let o = try XCTUnwrap((j["tableauComptoir"] as? [String: Any])?["_0"] as? [String: Any])
+        XCTAssertEqual((o["jour"] as? [String: Any])?["total"] as? Double, 130)
+        XCTAssertEqual(o["aTrier"] as? Int, 46)
+        XCTAssertEqual(((o["equipe"] as? [[String: Any]])?.first)?["etat"] as? String, "ok")
+        XCTAssertEqual(LienPiste.version, 5)
+    }
+
     /// Un paiement carte n'est jamais effacé par une copie plus ancienne de la commande.
     func testPaiementComptoirGarde() {
         var ancienne = Commande(id: "K1", concours: "c", nomConcours: "C", nom: "A", prenom: "B", lignes: [], prix: 120)
