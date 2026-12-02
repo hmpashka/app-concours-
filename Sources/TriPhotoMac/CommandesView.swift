@@ -86,6 +86,11 @@ struct CommandesView: View {
             Text("Qui commande ?").font(.system(size: 20, weight: .semibold))
             Text("Nom, prénom ou cheval. On peut cocher plusieurs cavaliers (famille, même client).")
                 .font(.system(size: 12)).foregroundStyle(Theme.texteDiscret)
+            if !message.isEmpty {
+                Text(message).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.accent)
+                    .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+            }
             TextField("Nom, prénom ou cheval", text: $recherche).textFieldStyle(.roundedBorder).font(.system(size: 15))
                 .repere("commandes.recherche")
             ScrollView {
@@ -331,6 +336,11 @@ struct CommandesView: View {
             return
         }
         message = l.count > 1 ? "\(l.count) commandes enregistrées." : "Commande de \(l.first?.client ?? "") enregistrée."
+        // rangée sous un autre concours que celui ouvert : sinon elle disparaît de la liste (bug HUGO 02/12/2026)
+        if l.contains(where: { $0.concours != etat.idConcours }) {
+            tousConcours = true
+            message += " Rangée sous « \(l.first?.nomConcours ?? "un autre concours") » : « Tous concours » est coché pour la voir."
+        }
         viderSaisie()   // prêt pour le client suivant
     }
 

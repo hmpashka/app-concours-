@@ -66,6 +66,9 @@ final class ServeurPiste: ObservableObject {
     // Commandes de pack photo
     var chercherClients: (String) -> [ClientTrouve] = { _ in [] }
     var commandesDuConcours: () -> [Commande] = { [] }
+    /// Pour l'appli Comptoir : packs pas payés de TOUS les concours, pris ces 7 derniers jours
+    /// (une commande peut être rangée sous un autre listing que le concours ouvert, HUGO 02/12/2026).
+    var commandesAEncaisser: () -> [Commande] = { [] }
     var enregistrerCommande: ((Commande) -> Void)?
     /// Serveur de vente réglé dans Groom Pix (adresse, jeton), donné à l'appli Comptoir.
     var serveurVente: () -> (adresse: String, jeton: String) = { ("", "") }
@@ -330,6 +333,7 @@ final class ServeurPiste: ObservableObject {
         let reg = reglages()
         let accueil = fabriquerAccueil(r, reg)
         let commandes = connectes.isEmpty ? [] : commandesDuConcours()
+        let aEncaisser = connectes.contains(where: \.comptoir) ? commandesAEncaisser() : []
         let stand = connectes.contains(where: \.stand) ? fabriquerStand(r, reg) : nil
         alertePause(r)
         let vente = serveurVente()
@@ -342,7 +346,7 @@ final class ServeurPiste: ObservableObject {
                     connectes[i].dernierServeurVente = [vente.adresse, vente.jeton]
                 }
                 // packs du concours pas encore payés, les plus récents d'abord
-                let packs = commandes.filter { !$0.payee }.sorted { $0.creeeLe > $1.creeeLe }.prefix(200).map(PackAEncaisser.init)
+                let packs = aEncaisser.filter { !$0.payee }.sorted { $0.creeeLe > $1.creeeLe }.prefix(200).map(PackAEncaisser.init)
                 if c.derniersPacks != Array(packs) {
                     c.canal.envoyer(.packsAEncaisser(liste: Array(packs)))
                     connectes[i].derniersPacks = Array(packs)

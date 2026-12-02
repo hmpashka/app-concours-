@@ -210,6 +210,12 @@ final class Etat: ObservableObject {
             self.archives.relire(forcer: false)          // les commandes prises sur les autres Mac (toutes les 20 s)
             return self.archives.commandes(concours: self.idConcours)
         }
+        serveur.commandesAEncaisser = { [weak self] in
+            guard let self else { return [] }
+            self.archives.relire(forcer: false)
+            let depuis = Date().addingTimeInterval(-7 * 24 * 3600)
+            return self.archives.commandes.filter { $0.creeeLe >= depuis }
+        }
         serveur.enregistrerCommande = { [weak self] k in self?.archives.enregistrer(k) }   // garde l'état du serveur de vente
         serveur.serveurVente = { [weak self] in (self?.reglages.adresseServeurVente ?? "", self?.jetonServeurVente ?? "") }
         serveur.paiementComptoir = { [weak self] id, p in self?.paiementComptoir(id, p) ?? false }
