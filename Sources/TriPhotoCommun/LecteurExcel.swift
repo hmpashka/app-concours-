@@ -230,7 +230,9 @@ public enum LecteurExcel {
     static func lireCSV(_ texte: String) -> [[String]] {
         let lignes = texte.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
             .split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
-        let sep: Character = (lignes.first?.contains(";") ?? true) ? ";" : (lignes.first?.contains("\t") == true ? "\t" : ",")
+        // séparateur choisi sur les 20 premières lignes (la 1re peut être un titre : « Liste des engagés: »)
+        let debut = lignes.prefix(20)
+        let sep: Character = debut.contains { $0.contains(";") } ? ";" : (debut.contains { $0.contains("\t") } ? "\t" : ",")
         return lignes.map { l in
             var champs: [String] = [], cur = "", guillemets = false
             for c in l {

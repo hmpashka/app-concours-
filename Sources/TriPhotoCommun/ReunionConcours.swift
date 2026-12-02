@@ -28,7 +28,7 @@ public enum ReunionConcours {
 
     /// Nom court du concours pour l'écran (« Club », « Amateur », « Hunter »…), d'après ses épreuves sinon son nom.
     public static func genre(_ c: Concours) -> String {
-        let mots = ["Amateur", "Club", "Hunter", "Poney", "Pro", "Dressage", "CCE", "Jeunes chevaux"]
+        let mots = ["Amateur", "Hunter", "Club", "Poney", "Pro", "Dressage", "CCE", "Jeunes chevaux"]
         var compte: [String: Int] = [:]
         for e in c.epreuves {
             let n = e.nom.lowercased()
