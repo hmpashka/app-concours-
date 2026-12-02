@@ -51,6 +51,7 @@ final class EtatBureau: ObservableObject {
     private var tacheRecherche: Task<Void, Never>?
     private var dejaOuvert = false
     private var derniereTaille = Date.distantPast
+    private var dernierePartage = Date()
 
     static var dossier: URL { Stockage.dossier.appendingPathComponent("Au bureau", isDirectory: true) }
 
@@ -68,7 +69,7 @@ final class EtatBureau: ObservableObject {
         envoi.surFin = { [weak self] t in
             // le concours est sur le NAS : l'année correspondante se met à jour dans l'index
             guard let self, let a = self.archives.first(where: { t.annee.hasPrefix($0.chemin) || $0.chemin.hasPrefix(t.annee) }) else { return }
-            self.chercherNouveautes(a)
+            self.chercherNouveautes(a)      // les dossiers changés sur le NAS suffisent à le voir
         }
         relireComptes()
         verifierDisques()
@@ -224,9 +225,11 @@ final class EtatBureau: ObservableObject {
 
     /// « Chercher les nouveautés » : relit les dossiers des années branchées (seules les photos nouvelles ou
     /// changées sont lues).
-    func chercherNouveautes(_ seulement: ArchiveAnnee? = nil) {
+    /// Les concours qu'un Mac (celui-ci ou un autre) a déjà vérifiés et dont les dossiers n'ont pas bougé sur le
+    /// disque ne sont pas relistés. `complet` (« Tout revérifier », et la nuit) : tous les concours sont relistés.
+    func chercherNouveautes(_ seulement: ArchiveAnnee? = nil, complet: Bool = false) {
         let l = seulement.map { [$0] } ?? archives.filter(\.present)
-        indexeur?.lancer(l)
+        indexeur?.lancer(l, complet: complet)
     }
 
     /// Première ouverture de l'onglet : les années pas vérifiées depuis plus d'une heure sont relues.
@@ -290,7 +293,12 @@ final class EtatBureau: ObservableObject {
             let aRevoir = archives.filter { a in
                 a.present && (index?.derniereVerification(archive: a.id).map { Date().timeIntervalSince($0) > 20 * 3600 } ?? true)
             }
-            if !aRevoir.isEmpty { indexeur?.lancer(aRevoir) }
+            if !aRevoir.isEmpty { indexeur?.lancer(aRevoir, complet: true) }
+        }
+        // toutes les 2 minutes : ce que les autres Mac ont lu arrive ici sans attendre (petits fichiers seulement)
+        if Date().timeIntervalSince(dernierePartage) > 120, !(indexeur?.occupe ?? true), dossierPartage != nil {
+            dernierePartage = Date()
+            indexeur?.reprendrePartage(archives)
         }
     }
 

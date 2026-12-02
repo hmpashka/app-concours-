@@ -130,6 +130,36 @@ public struct RechercheArchives: Equatable, Sendable {
         self.champ = champ
     }
 
+    /// Les noms de fichier tapés ou collés (« 37-CSO_2731.jpg », « PP__8191-59 ») : en minuscules, sans
+    /// l'extension (une photo « .JPG » se trouve aussi en tapant « .jpg ») ; et le reste du texte (mots ordinaires).
+    /// Un mot est un nom de fichier s'il finit par une extension de photo ; sans extension, seulement quand il y en a
+    /// au moins deux qui ressemblent à des noms de boîtier (lettres et chiffres mêlés, « _ » ou « - », pas de « # »).
+    public static func nomsDeFichier(_ texte: String) -> (noms: [String], reste: String) {
+        let mots = texte.split(whereSeparator: { $0.isWhitespace || $0 == "," || $0 == ";" }).map(String.init)
+        func sansExtension(_ m: String) -> String? {
+            let ns = m as NSString
+            let ext = ns.pathExtension.lowercased()
+            guard !ext.isEmpty, LecturePhoto.extensions.contains(ext) else { return nil }
+            let base = ns.deletingPathExtension
+            return base.isEmpty ? nil : base.lowercased()
+        }
+        func ressembleNom(_ m: String) -> Bool {
+            !m.hasPrefix("#") && m.count >= 6 && m.contains(where: \.isLetter) && m.contains(where: \.isNumber)
+                && (m.contains("_") || m.contains("-"))
+        }
+        var noms: [String] = []
+        var reste: [String] = []
+        for m in mots {
+            if let b = sansExtension(m) { noms.append(b) } else { reste.append(m) }
+        }
+        let candidats = reste.filter(ressembleNom)
+        if candidats.count >= 2 || (!noms.isEmpty && !candidats.isEmpty) {
+            noms += candidats.map { $0.lowercased() }
+            reste.removeAll(where: ressembleNom)
+        }
+        return (noms, reste.joined(separator: " "))
+    }
+
     public var vide: Bool {
         IndexArchives.normaliser(texte).isEmpty && concours == nil && epreuve.trimmingCharacters(in: .whitespaces).isEmpty
             && du == nil && au == nil
@@ -398,7 +428,28 @@ public final class IndexArchives: @unchecked Sendable {
         // Chaque mot tapé doit être le DÉBUT d'un mot (« 70 » trouve « PREPA 70 », pas « R3CR2870 ») ;
         // dans les noms de fichier, n'importe quel bout suffit.
         let debutDeMot = r.champ != .nomFichier
-        for mot in IndexArchives.normaliser(r.texte).split(separator: " ") {
+        // Plusieurs noms de fichier collés d'un coup (HUGO 02/12/2026 : « 37-CSO_2731.jpg PP__8191-59.jpg … ») :
+        // une photo qui porte L'UN de ces noms (avant, chaque bout devait se trouver dans la même photo : 0 trouvée).
+        let (noms, reste) = RechercheArchives.nomsDeFichier(r.texte)
+        if !noms.isEmpty {
+            var ou: [String] = []
+            // chaque nom : tous ses morceaux au début d'un mot du nom de fichier, comme quand on le cherche seul
+            // (« PP__8191-59 » → « pp », « 8191 », « 59 ») ; les noms entre eux : l'un OU l'autre
+            for nom in noms {
+                let morceaux = IndexArchives.normaliser(nom).split(separator: " ")
+                guard !morceaux.isEmpty else { continue }
+                var et: [String] = []
+                for m in morceaux {
+                    let echappe = m.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "%", with: "\\%")
+                        .replacingOccurrences(of: "_", with: "\\_")
+                    et.append("(' ' || n_nom) LIKE ? ESCAPE '\\'")
+                    valeurs.append(.t("% \(echappe)%"))
+                }
+                ou.append("(" + et.joined(separator: " AND ") + ")")
+            }
+            if !ou.isEmpty { conditions.append("(" + ou.joined(separator: " OR ") + ")") }
+        }
+        for mot in IndexArchives.normaliser(reste).split(separator: " ") {
             let echappe = mot.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "%", with: "\\%")
                 .replacingOccurrences(of: "_", with: "\\_")
             if debutDeMot {
@@ -596,6 +647,20 @@ extension IndexArchives {
         return s
     }
 
+    /// Chemin → taille et date de chaque photo d'un concours dans l'index de ce Mac.
+    func etatsConcours(archive: String, concours: String) -> [String: (taille: Int64, modif: Double)] {
+        var r: [String: (taille: Int64, modif: Double)] = [:]
+        lignes("SELECT chemin, taille, modif FROM photos WHERE archive = ? AND concours = ?", [.t(archive), .t(concours)]) { st in
+            r[IndexArchives.texte(st, 0)] = (sqlite3_column_int64(st, 1), sqlite3_column_double(st, 2))
+        }
+        return r
+    }
+
+    /// Toutes les photos d'un concours sont notées « toujours là » pour cette passe (concours déjà vérifié).
+    func vuesConcours(archive: String, concours: String, passe: Int64) {
+        modifier("UPDATE photos SET passe = ? WHERE archive = ? AND concours = ?", [.i(passe), .t(archive), .t(concours)])
+    }
+
     func nombrePhotos(archive: String, concours: String) -> Int {
         var n = 0
         lignes("SELECT COUNT(*) FROM photos WHERE archive = ? AND concours = ?", [.t(archive), .t(concours)]) {
@@ -728,6 +793,8 @@ public final class IndexeurArchives: @unchecked Sendable {
         public var reprises = 0
         /// Fiches de concours déposées pour les autres Mac à la fin de cette passe.
         public var fichesDeposees = 0
+        /// Concours pas relistés : déjà vérifiés (par ce Mac ou un autre) et rien n'a bougé sur le disque depuis.
+        public var concoursDejaVerifies = 0
         public var message = ""
         public init() {}
     }
@@ -750,6 +817,10 @@ public final class IndexeurArchives: @unchecked Sendable {
         set { verrou.lock(); _partage = newValue; verrou.unlock() }
     }
     private var file: [ArchiveAnnee] = []
+    /// Archives à relire en entier, même les concours déjà vérifiés (« Chercher les nouveautés », la nuit).
+    private var complets: Set<String> = []
+    /// Archives où l'on reprend seulement les fiches des autres Mac, sans parcourir le disque.
+    private var partageSeulement: Set<String> = []
     private var enMarche = false
     private var _pause = false
     private var _arret = false
@@ -789,9 +860,31 @@ public final class IndexeurArchives: @unchecked Sendable {
     }
 
     /// Met ces archives dans la file (une archive déjà dans la file n'y est pas mise deux fois).
-    public func lancer(_ archives: [ArchiveAnnee]) {
+    /// `complet` : relire tous les concours sur le disque, même ceux déjà vérifiés par un Mac depuis peu.
+    public func lancer(_ archives: [ArchiveAnnee], complet: Bool = false) {
         verrou.lock()
-        for a in archives where !file.contains(where: { $0.id == a.id }) { file.append(a) }
+        for a in archives {
+            if complet { complets.insert(a.id) }
+            partageSeulement.remove(a.id)
+            if !file.contains(where: { $0.id == a.id }) { file.append(a) }
+        }
+        demarrerSiBesoin()
+    }
+
+    /// Reprend seulement les fiches nouvelles ou changées des autres Mac (quelques petits fichiers lus sur le NAS),
+    /// sans parcourir le disque : appelé régulièrement, pour que ce qu'un autre Mac a lu arrive ici tout de suite.
+    public func reprendrePartage(_ archives: [ArchiveAnnee]) {
+        verrou.lock()
+        guard _partage != nil else { verrou.unlock(); return }
+        for a in archives where !file.contains(where: { $0.id == a.id }) {
+            partageSeulement.insert(a.id)
+            file.append(a)
+        }
+        demarrerSiBesoin()
+    }
+
+    /// À appeler verrou pris : le relâche.
+    private func demarrerSiBesoin() {
         let demarrer = !enMarche
         if demarrer { enMarche = true; _arret = false }
         verrou.unlock()
@@ -803,18 +896,31 @@ public final class IndexeurArchives: @unchecked Sendable {
     }
 
     /// Fait tout le travail dans le fil appelant (outil d'essai).
-    public func indexerIci(_ a: ArchiveAnnee) -> Progression { indexer(a) }
+    public func indexerIci(_ a: ArchiveAnnee, complet: Bool = true) -> Progression { indexer(a, complet: complet) }
 
-    private func prochaine() -> ArchiveAnnee? {
+    private func prochaine() -> (archive: ArchiveAnnee, complet: Bool, partageSeulement: Bool)? {
         verrou.lock(); defer { verrou.unlock() }
         if file.isEmpty { enMarche = false; return nil }
-        return file.removeFirst()
+        let a = file.removeFirst()
+        return (a, complets.remove(a.id) != nil, partageSeulement.remove(a.id) != nil)
     }
 
     private var arretDemande: Bool { verrou.lock(); defer { verrou.unlock() }; return _arret }
 
     private func boucle() {
-        while let a = prochaine() { _ = indexer(a) }
+        while let t = prochaine() {
+            if t.partageSeulement { reprendreSeulement(t.archive) } else { _ = indexer(t.archive, complet: t.complet) }
+        }
+    }
+
+    private func reprendreSeulement(_ a: ArchiveAnnee) {
+        guard let partage = dossierPartage else { return }
+        var p = Progression()
+        p.reprises = PartageIndex.synchroniser(index, partage: partage, archive: a, passe: index.passe(archive: a.id),
+                                               continuer: { !self.arretDemande })
+        guard p.reprises > 0 else { return }      // rien de neuf : l'écran ne bouge pas
+        p.etape = .fini
+        signaler(a, p, forcer: true)
     }
 
     private var dernierSignal = Date.distantPast
@@ -837,7 +943,7 @@ public final class IndexeurArchives: @unchecked Sendable {
         return !arretDemande
     }
 
-    private func indexer(_ a: ArchiveAnnee) -> Progression {
+    private func indexer(_ a: ArchiveAnnee, complet: Bool) -> Progression {
         var p = Progression()
         let fm = FileManager.default
         guard a.present else {
@@ -848,6 +954,12 @@ public final class IndexeurArchives: @unchecked Sendable {
         let passe = index.passe(archive: a.id) + 1
         p.etape = .liste
         signaler(a, p, forcer: true)
+        // d'abord ce que les autres Mac ont déjà lu : visible tout de suite dans la recherche
+        if let partage = dossierPartage {
+            p.reprises += PartageIndex.synchroniser(index, partage: partage, archive: a, passe: passe,
+                                                    continuer: { !self.arretDemande })
+            signaler(a, p, forcer: true)
+        }
 
         // Dossier par dossier (essai sur le NAS le 26/11 : lister toute une année d'abord prenait plus de 10 min
         // sans rien lire) : on liste un dossier (le disque donne taille et date sans ouvrir les photos), puis on lit
@@ -898,12 +1010,18 @@ public final class IndexeurArchives: @unchecked Sendable {
         // concours par concours : quand on passe au suivant, le précédent est fini.
         var concoursLu = ""
         var concoursIncomplet = false
+        var concoursSaute = false
+        var empreinteConcours: Double?
         func deposerConcoursFini() {
-            defer { concoursLu = ""; concoursIncomplet = false }
-            guard !concoursLu.isEmpty, !concoursIncomplet, a.present, let partage = dossierPartage else { return }
+            defer { concoursLu = ""; concoursIncomplet = false; concoursSaute = false; empreinteConcours = nil }
+            guard !concoursLu.isEmpty, !concoursIncomplet, !concoursSaute, a.present, let partage = dossierPartage else { return }
             index.vues(dejaVues, passe: passe)
             dejaVues.removeAll()
             p.fichesDeposees += PartageIndex.deposer(index, partage: partage, archive: a, nomDuMac: nomDuMac, seulement: concoursLu)
+            // l'état des dossiers est celui d'AVANT le parcours : une photo arrivée pendant fera relire la prochaine fois
+            if let e = empreinteConcours {
+                PartageIndex.noterVerifie(index, partage: partage, archive: a, concours: concoursLu, dossiers: e, nomDuMac: nomDuMac)
+            }
             signaler(a, p)
         }
 
@@ -932,6 +1050,7 @@ public final class IndexeurArchives: @unchecked Sendable {
             }
             // un concours que ce Mac ne connaît pas encore : la fiche d'un autre Mac évite de relire ses photos
             if !rel.isEmpty && !rel.contains("/"), let partage = dossierPartage {
+                empreinteConcours = PartageIndex.empreinteDossiers(dossier)
                 p.reprises += PartageIndex.reprendre(index, partage: partage, archive: a, concours: rel, passe: passe)
             }
             let connues = index.connues(archive: a.id, dossier: rel)
@@ -959,6 +1078,17 @@ public final class IndexeurArchives: @unchecked Sendable {
                 // aucun CSV trouvé (déplacé, disque débranché…) : on garde les noms déjà dans l'index
                 if !csvs.isEmpty, index.signatureCSV(archive: a.id, concours: rel) != signature {
                     index.appliquerCSV(archive: a.id, concours: rel, carte: carteCSV, signature: signature)
+                }
+                // Concours déjà vérifié en entier (par ce Mac ou un autre), mêmes photos dans l'index, et ses dossiers
+                // n'ont pas bougé sur le disque : inutile de relister ses milliers de photos (HUGO 02/12/2026).
+                if !complet, let partage = dossierPartage, let e = empreinteConcours,
+                   PartageIndex.dejaVerifie(index, partage: partage, archive: a, concours: rel, dossiers: e) {
+                    index.vuesConcours(archive: a.id, concours: rel, passe: passe)
+                    p.trouvees += index.nombrePhotos(archive: a.id, concours: rel)
+                    p.concoursDejaVerifies += 1
+                    concoursSaute = true
+                    signaler(a, p)
+                    continue
                 }
             }
             var aLire: [(rel: String, url: URL, taille: Int64, modif: Double, xmp: URL?)] = []

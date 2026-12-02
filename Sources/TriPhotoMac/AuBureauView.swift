@@ -392,7 +392,10 @@ private struct CarteAnnee: View {
                 } else {
                     ProgressView().progressViewStyle(.linear).tint(Theme.accent)
                 }
-                Text("\(p.trouvees.formatted()) photos vues · \(p.lues.formatted()) nouvelles lues · priorité basse · reprend où elle s'est arrêtée")
+                Text("\(p.trouvees.formatted()) photos vérifiées · \(p.lues.formatted()) nouvelles lues"
+                     + (p.reprises > 0 ? " · \(p.reprises.formatted()) reprises d'un autre Mac" : "")
+                     + (p.concoursDejaVerifies > 0 ? " · \(p.concoursDejaVerifies) concours déjà vérifiés, pas relus" : "")
+                     + " · priorité basse · reprend où elle s'est arrêtée")
                     .font(.system(size: 11)).foregroundStyle(Theme.texteDiscret).fixedSize(horizontal: false, vertical: true)
             }
             Text("\(c.photos.formatted()) photos · \(c.concours) concours" + (bureau.index?.derniereVerification(archive: archive.id)
@@ -414,6 +417,9 @@ private struct CarteAnnee: View {
         .onTapGesture { bureau.recherche.archive = bureau.recherche.archive == archive.id ? nil : archive.id }
         .contextMenu {
             if present { Button("Chercher les nouveautés de \(archive.annee)") { bureau.chercherNouveautes(archive) } }
+            if present {
+                Button("Tout revérifier \(archive.annee) sur le disque (plus long)") { bureau.chercherNouveautes(archive, complet: true) }
+            }
             else { Button("Rebrancher le disque") { bureau.rebrancher(archive) } }
             Divider()
             Button("Retirer cette année de Groom Pix…") { bureau.retirer(archive) }

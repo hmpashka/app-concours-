@@ -187,6 +187,76 @@ final class IndexArchivesTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: p1), avant)
     }
 
+    /// Plusieurs noms de fichier collés d'un coup (HUGO 02/12/2026) : chaque photo qui porte l'un des noms.
+    func testRechercheDePlusieursNoms() throws {
+        let idx = try IndexArchives(dossier: try nouveauDossier())
+        idx.ajouterPourEssai(archive: "A", chemin: "26-03-29_CCE GALOPIN/01 Club/37-CSO_2731.JPG")
+        idx.ajouterPourEssai(archive: "A", chemin: "26-03-29_CCE GALOPIN/02 Poney/PP__8191-59.JPG")
+        idx.ajouterPourEssai(archive: "A", chemin: "26-04-12_AUTRE/03 Pro/SO__3349-02.JPG")
+        idx.ajouterPourEssai(archive: "A", chemin: "26-04-12_AUTRE/03 Pro/SO__3350-02.JPG")
+        XCTAssertEqual(idx.chercher(RechercheArchives(texte: "37-CSO_2731.jpg PP__8191-59.jpg SO__3349-02.jpg 55-DR__4732.jpg")).total, 3)
+        XCTAssertEqual(idx.chercher(RechercheArchives(texte: "37-CSO_2731.jpg, SO__3349-02.JPG")).total, 2)
+        XCTAssertEqual(idx.chercher(RechercheArchives(texte: "PP__8191-59 SO__3349-02")).total, 2, "sans extension aussi")
+        XCTAssertEqual(idx.chercher(RechercheArchives(texte: "SO__3349-02.jpg")).total, 1)
+        var r = RechercheArchives(texte: "37-CSO_2731.jpg SO__3349-02.jpg")
+        r.concours = "26-03-29_CCE GALOPIN"
+        XCTAssertEqual(idx.chercher(r).total, 1, "le filtre Concours s'applique toujours")
+        let (noms, reste) = RechercheArchives.nomsDeFichier("julie #12_45 DERB1340-35.JPG")
+        XCTAssertEqual(noms, ["derb1340-35"])
+        XCTAssertEqual(reste, "julie #12_45")
+    }
+
+    /// Un 2e Mac reprend tout de suite ce qu'un 1er Mac a lu, sans relire ni relister les photos (HUGO 02/12/2026).
+    func testPartageEntreDeuxMac() throws {
+        let racine = try nouveauDossier().appendingPathComponent("CONCOURS 2026", isDirectory: true)
+        let partage = try nouveauDossier().appendingPathComponent("Index Groom Pix", isDirectory: true)
+        try photo(racine.appendingPathComponent("26-11-24_LAMOTTE/12 Pro/DERB1340-35.JPG"), mots: ["Julie MARTIN"], copyright: "#12_45")
+        try photo(racine.appendingPathComponent("26-11-24_LAMOTTE/12 Pro/DERB1341-35.JPG"), mots: ["Paul DURAND"], copyright: "#12_46")
+        try photo(racine.appendingPathComponent("26-12-01_VILLE/01 Club/IMG_1.JPG"), mots: ["Zoé PETIT"], copyright: "#01_03")
+
+        // Mac A lit tout et dépose ses fiches
+        let idxA = try IndexArchives(dossier: try nouveauDossier())
+        let macA = IndexeurArchives(index: idxA)
+        macA.pauseEntrePhotos = 0
+        macA.dossierPartage = partage
+        macA.nomDuMac = "Mac A"
+        let a = ArchiveAnnee(id: "chez-A", annee: "2026", chemin: racine.path)
+        var p = macA.indexerIci(a)
+        XCTAssertEqual(p.lues, 3)
+        XCTAssertEqual(p.fichesDeposees, 2)
+
+        // Mac B (autre id d'archive, même dossier) : tout repris, rien relu, aucun concours relisté
+        let idxB = try IndexArchives(dossier: try nouveauDossier())
+        let macB = IndexeurArchives(index: idxB)
+        macB.pauseEntrePhotos = 0
+        macB.dossierPartage = partage
+        let b = ArchiveAnnee(id: "chez-B", annee: "2026", chemin: racine.path)
+        p = macB.indexerIci(b, complet: false)
+        XCTAssertEqual(p.reprises, 3)
+        XCTAssertEqual(p.lues, 0)
+        XCTAssertEqual(p.concoursDejaVerifies, 2)
+        XCTAssertEqual(idxB.chercher(RechercheArchives(texte: "zoe petit")).total, 1)
+        XCTAssertEqual(idxB.compte(archive: "chez-B").photos, 3, "rien retiré : les concours sautés restent")
+
+        // une photo ajoutée sur le disque : seul son concours est relisté par B, et seule elle est lue
+        try photo(racine.appendingPathComponent("26-12-01_VILLE/01 Club/IMG_2.JPG"), mots: ["Léa ROUX"], copyright: "#01_04")
+        p = macB.indexerIci(b, complet: false)
+        XCTAssertEqual(p.lues, 1)
+        XCTAssertEqual(p.concoursDejaVerifies, 1)
+
+        // la fiche mise à jour par B arrive chez A sans parcourir le disque
+        XCTAssertEqual(PartageIndex.synchroniser(idxA, partage: partage, archive: a, passe: idxA.passe(archive: a.id)), 1)
+        XCTAssertEqual(idxA.chercher(RechercheArchives(texte: "lea roux")).total, 1)
+        XCTAssertEqual(PartageIndex.synchroniser(idxA, partage: partage, archive: a, passe: idxA.passe(archive: a.id)), 0,
+                       "rien de neuf : rien relu")
+
+        // « Tout revérifier » : tout est relisté (mais rien n'est relu, rien n'a changé)
+        p = macB.indexerIci(b, complet: true)
+        XCTAssertEqual(p.concoursDejaVerifies, 0)
+        XCTAssertEqual(p.lues, 0)
+        XCTAssertEqual(p.trouvees, 4)
+    }
+
     func testCopieSansEcraserEtAttente() throws {
         let racine = try nouveauDossier()
         let bureau = try nouveauDossier().appendingPathComponent("MARTIN Julie", isDirectory: true)
