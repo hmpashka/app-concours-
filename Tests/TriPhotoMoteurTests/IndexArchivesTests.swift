@@ -187,6 +187,37 @@ final class IndexArchivesTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: p1), avant)
     }
 
+    /// Le CSV du stand (début, 1er jour) ET celui de Lamapix (« HMV », dernier jour) : les deux servent, celui de fin
+    /// l'emporte ; le CSV d'un autre concours du même endroit n'est pas pris (HUGO 02/12/2026).
+    func testCSVDuDebutEtDeLaFinEnsemble() throws {
+        let racine = try nouveauDossier().appendingPathComponent("CONCOURS 2026", isDirectory: true)
+        let csv = try nouveauDossier()
+        try photo(racine.appendingPathComponent("26-11-24_LAMOTTE INDOOR/12 Pro 2/A1.JPG"), mots: [], copyright: "#12_45")
+        try photo(racine.appendingPathComponent("26-11-24_LAMOTTE INDOOR/12 Pro 2/A2.JPG"), mots: [], copyright: "#12_46")
+        try photo(racine.appendingPathComponent("26-11-24_LAMOTTE INDOOR/12 Pro 2/A3.JPG"), mots: [], copyright: "#12_47")
+        // début (stand) : 12_45 et 12_47
+        try Data("12;Pro 2;22/11/2026;45;MARTIN;Julie;Cavalier;;;P;QUAPRICE;Cheval;;10;M;Bai;SF;\r\n12;Pro 2;22/11/2026;47;PETIT;Zoe;Cavalier;;;P;BALOU;Cheval;;10;M;Bai;SF;\r\n".utf8)
+            .write(to: csv.appendingPathComponent("26-11-22_LAMOTTE INDOOR.csv"))
+        // fin (Lamapix) : 12_45 corrigé, 12_46 engagé terrain
+        try Data("TYPE;CHP1;CHP2;CHP3;CHP4;CHP5;CHP6;CHP7;CHP8;CHP9;CHP10;CHP11\r\nHMV;12;Pro 2;24/11/2026;45;MARTIN;Julie;Cavalier;;;P;QUAPRICE D OR;Cheval;;10;M;Bai;SF;\r\nHMV;12;Pro 2;24/11/2026;46;LEROY;Marc;Cavalier;;;P;ULYSSE;Cheval;;10;M;Bai;SF;\r\n".utf8)
+            .write(to: csv.appendingPathComponent("26-11-24_LAMOTTE INDOOR copie 3.csv"))
+        // un autre concours au même endroit : ne doit pas servir
+        try Data("12;Pro 2;24/11/2026;47;FAUX;Faux;Cavalier;;;P;MAUVAIS;Cheval;;10;M;Bai;SF;\r\n".utf8)
+            .write(to: csv.appendingPathComponent("26-11-24_CLUB LAMOTTE.csv"))
+        XCTAssertTrue(LecteurAttributionCSV.estFichierDeFin(csv.appendingPathComponent("26-11-24_LAMOTTE INDOOR copie 3.csv")))
+        XCTAssertFalse(LecteurAttributionCSV.estFichierDeFin(csv.appendingPathComponent("26-11-22_LAMOTTE INDOOR.csv")))
+
+        let idx = try IndexArchives(dossier: try nouveauDossier())
+        let indexeur = IndexeurArchives(index: idx)
+        indexeur.pauseEntrePhotos = 0
+        indexeur.dossierCSV = csv
+        _ = indexeur.indexerIci(ArchiveAnnee(id: "A", annee: "2026", chemin: racine.path))
+        XCTAssertEqual(idx.chercher(RechercheArchives(texte: "quaprice d or julie")).total, 1, "la fin l'emporte")
+        XCTAssertEqual(idx.chercher(RechercheArchives(texte: "marc leroy ulysse")).total, 1, "engagé terrain de la fin")
+        XCTAssertEqual(idx.chercher(RechercheArchives(texte: "zoe petit balou")).total, 1, "couple du début seulement")
+        XCTAssertEqual(idx.chercher(RechercheArchives(texte: "mauvais")).total, 0, "autre concours du même endroit")
+    }
+
     /// Plusieurs noms de fichier collés d'un coup (HUGO 02/12/2026) : chaque photo qui porte l'un des noms.
     func testRechercheDePlusieursNoms() throws {
         let idx = try IndexArchives(dossier: try nouveauDossier())
