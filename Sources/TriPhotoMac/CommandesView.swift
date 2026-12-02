@@ -324,7 +324,12 @@ struct CommandesView: View {
     private func enregistrerNouvelles() {
         if Visite.partagee.bloque("l'enregistrement est bloqué : aucune commande n'est créée") { return }
         let l = commandesPretes
-        for k in l { archives.enregistrer(k) }
+        let ratees = l.filter { !archives.enregistrer($0) }
+        guard ratees.isEmpty else {
+            // rien n'est vidé : la saisie reste à l'écran pour réessayer
+            message = "Pas enregistré : " + archives.message
+            return
+        }
         message = l.count > 1 ? "\(l.count) commandes enregistrées." : "Commande de \(l.first?.client ?? "") enregistrée."
         viderSaisie()   // prêt pour le client suivant
     }

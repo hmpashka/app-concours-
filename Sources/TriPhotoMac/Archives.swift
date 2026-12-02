@@ -125,15 +125,19 @@ final class Archives: ObservableObject {
     }
 
     /// `toucher` faux : seul l'état du serveur de vente a changé (la commande n'est pas renvoyée au serveur).
-    func enregistrer(_ k: Commande, toucher: Bool = true) {
+    /// Faux si la commande n'a pas pu être écrite (`message` dit pourquoi).
+    @discardableResult
+    func enregistrer(_ k: Commande, toucher: Bool = true) -> Bool {
         var n = k
         if toucher { n.majLe = Date() }
         n.garderVente(de: commandes.first { $0.id == n.id })
         do {
             try ecrire(n, vers: fichier(n))
             if let i = commandes.firstIndex(where: { $0.id == n.id }) { commandes[i] = n } else { commandes.insert(n, at: 0) }
+            return true
         } catch {
             message = "Commande de \(k.client) : \(error.localizedDescription)"
+            return false
         }
     }
 
