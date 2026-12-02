@@ -779,7 +779,7 @@ public struct LecturePhoto: Sendable {
 /// Parcourt les archives et tient l'index à jour, doucement : une photo à la fois, priorité basse, pause possible.
 public final class IndexeurArchives: @unchecked Sendable {
     public struct Progression: Sendable, Equatable {
-        public enum Etape: String, Sendable { case attente = "En attente", liste = "Liste des dossiers", lecture = "Lecture des photos",
+        public enum Etape: String, Sendable { case attente = "En attente", partage = "Lecture de l'index partagé", liste = "Liste des dossiers", lecture = "Lecture des photos",
                                               fini = "À jour", absent = "Disque absent", pause = "En pause", erreur = "Erreur" }
         public var etape: Etape = .attente
         /// Photos trouvées sur le disque (pendant la liste) ; puis photos à lire et déjà lues.
@@ -956,8 +956,11 @@ public final class IndexeurArchives: @unchecked Sendable {
         signaler(a, p, forcer: true)
         // d'abord ce que les autres Mac ont déjà lu : visible tout de suite dans la recherche
         if let partage = dossierPartage {
+            p.etape = .partage
+            signaler(a, p, forcer: true)
             p.reprises += PartageIndex.synchroniser(index, partage: partage, archive: a, passe: passe,
                                                     continuer: { !self.arretDemande })
+            p.etape = .liste
             signaler(a, p, forcer: true)
         }
 

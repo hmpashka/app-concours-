@@ -385,6 +385,11 @@ private struct CarteAnnee: View {
             Text(archive.remontage.isEmpty ? archive.chemin : archive.remontage)
                 .font(.system(size: 11)).foregroundStyle(Theme.texteDiscret).lineLimit(1).truncationMode(.middle)
                 .help(archive.chemin)
+            if let p, p.etape == .partage {
+                ProgressView().progressViewStyle(.linear).tint(Theme.accent)
+                Text("Lecture de l'index déjà fait par les autres Mac (les photos ne sont pas relues)")
+                    .font(.system(size: 11)).foregroundStyle(Theme.texteDiscret).fixedSize(horizontal: false, vertical: true)
+            }
             if let p, p.etape == .lecture || p.etape == .pause || p.etape == .liste {
                 // total connu d'un tour précédent : vraie barre ; premier tour : barre qui défile
                 if c.photos > p.trouvees {
@@ -433,6 +438,7 @@ private struct CarteAnnee: View {
         let b: (texte: String, couleur: Color, fond: Color) = {
             if !present { return ("disque absent", Theme.texteDiscret, Theme.bordure) }
             switch p?.etape {
+            case .partage?: return ("lecture de l'index…", Theme.accent, Theme.selection)
             case .lecture?, .liste?: return ("indexation…", Theme.attention, Theme.attentionFond)
             case .pause?: return ("en pause", Theme.attention, Theme.attentionFond)
             case .absent?: return ("disque absent", Theme.texteDiscret, Theme.bordure)

@@ -236,9 +236,14 @@ final class EtatBureau: ObservableObject {
     func auPremierAffichage() {
         guard !dejaOuvert else { return }
         dejaOuvert = true
+        // HUGO 02/12/2026 : « quand on ouvre Au bureau, on lit l'index avant de réindexer les photos ». L'index de
+        // ce Mac est déjà là (la recherche marche tout de suite) ; on reprend d'abord ce que les autres Mac ont
+        // déposé (petits fichiers), et on ne reparcourt le disque que pour une année pas vérifiée depuis 20 h
+        // (la vérification de nuit s'en charge sinon ; « Chercher les nouveautés » reste à portée de main).
         let vieilles = archives.filter { a in
-            a.present && (index?.derniereVerification(archive: a.id).map { Date().timeIntervalSince($0) > 3600 } ?? true)
+            a.present && (index?.derniereVerification(archive: a.id).map { Date().timeIntervalSince($0) > 20 * 3600 } ?? true)
         }
+        indexeur?.reprendrePartage(archives.filter { a in !vieilles.contains(where: { $0.id == a.id }) })
         indexeur?.lancer(vieilles)
         verifierAnneesPartagees()
         chercherBientot(tout: true)
