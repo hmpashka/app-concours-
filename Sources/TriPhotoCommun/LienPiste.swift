@@ -8,8 +8,9 @@ public enum LienPiste {
     /// Version du langage entre le Mac et les iPhone. À augmenter dès qu'un message est ajouté ou changé :
     /// le Mac et l'iPhone se la donnent en se connectant, et chacun prévient si l'autre est plus ancien.
     /// 1 : jusqu'au 29/11/2026 ; 2 : mode « Stand » (30/11/2026) et version du Mac envoyée à l'iPhone ;
-    /// 3 : appli Comptoir (02/12/2026), qui demande au Mac l'adresse et le jeton du serveur de vente.
-    public static let version = 3
+    /// 3 : appli Comptoir (02/12/2026), qui demande au Mac l'adresse et le jeton du serveur de vente ;
+    /// 4 : l'appli Comptoir encaisse les packs de Groom Pix par carte, sans serveur de vente (02/12/2026).
+    public static let version = 4
 
     /// Phrase à montrer quand le Mac et l'iPhone ne parlent pas la même version (nil : tout va bien).
     public static func avertissement(iPhone: Int, mac: Int) -> String? {
@@ -43,6 +44,9 @@ public enum DepuisPiste: Codable, Sendable, Equatable {
     /// Appli Comptoir (iPad ou iPhone + lecteur Zettle, HUGO 02/12/2026) : demande l'adresse et le jeton du serveur
     /// de vente réglés dans Groom Pix, pour n'avoir rien à régler sur l'iPad. Pas un photographe : rien d'autre ne lui est envoyé.
     case comptoir(appareil: String)
+    /// Appli Comptoir : le lecteur Zettle a accepté le paiement de ce pack (renvoyé tant que le Mac n'a pas répondu
+    /// `paiementEnregistre`). `recu` : numéro du reçu Zettle ; `carte` : carte masquée.
+    case paiementComptoir(id: String, montant: Double, reference: String, recu: String, carte: String)
 }
 
 // MARK: - Mac → iPhone
@@ -67,6 +71,39 @@ public enum VersPiste: Codable, Sendable, Equatable {
     case mac(version: Int, app: String)
     /// Réponse à `.comptoir` : le serveur de vente réglé dans Groom Pix (adresse vide : pas encore réglé).
     case serveurVente(adresse: String, jeton: String)
+    /// Pour l'appli Comptoir : les packs du concours pas encore payés (envoyés dès que la liste change).
+    case packsAEncaisser(liste: [PackAEncaisser])
+    /// Réponse à `.paiementComptoir` : le paiement est écrit dans la commande (l'iPad arrête de le renvoyer).
+    case paiementEnregistre(id: String)
+}
+
+/// Un pack à encaisser au comptoir, tel que l'appli Comptoir l'affiche (projet à part : forme gardée par VersionLienTests).
+public struct PackAEncaisser: Codable, Sendable, Equatable {
+    public var id: String
+    public var client: String
+    /// « QUARTZ, ULYSSE »
+    public var chevaux: String
+    public var prix: Double
+    /// Qui l'a prise (« Mac », « Léa »).
+    public var par: String
+    /// « 14:05 »
+    public var heure: String
+
+    public init(id: String, client: String, chevaux: String, prix: Double, par: String, heure: String) {
+        self.id = id
+        self.client = client
+        self.chevaux = chevaux
+        self.prix = prix
+        self.par = par
+        self.heure = heure
+    }
+
+    public init(_ k: Commande) {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        self.init(id: k.id, client: k.client, chevaux: k.chevaux.joined(separator: ", "), prix: k.prix,
+                  par: k.par, heure: f.string(from: k.creeeLe))
+    }
 }
 
 /// Le récap du stand sur l'iPhone : épreuves, équipe, alertes. Rien à régler, rien à trier : quelques Ko, envoyés

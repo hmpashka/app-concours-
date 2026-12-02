@@ -171,7 +171,7 @@ final class SuiviServeurVente: ObservableObject {
                 }
             }
             // payé (lu par ce Mac, un autre Mac ou l'iPhone) : une notification par commande et par Mac
-            for k in e.archives.commandes where k.payee && k.creeeLe > limite && !dejaPayees.contains(k.id) {
+            for k in e.archives.commandes where k.vente?.paye == true && k.creeeLe > limite && !dejaPayees.contains(k.id) {
                 dejaPayees.insert(k.id)
                 Notifieur.partage.signaler(.paiement, titre: "Pack payé · n° \(k.vente?.numero ?? "")",
                                            texte: "\(k.client) · \(Commande.euros(k.prix)) · \(k.vente?.moyen ?? "réglé")", id: "paiement-\(k.id)")
@@ -223,5 +223,28 @@ final class SuiviServeurVente: ObservableObject {
         } catch {
             return (false, "Pas de connexion : \(error.localizedDescription)")
         }
+    }
+}
+
+extension Etat {
+    /// Pack payé par carte sur l'appli Comptoir (iPad + lecteur Zettle), sans serveur de vente : écrit dans la commande,
+    /// règlement « CB », puis bulle « Pack payé » sur le Mac et sur l'iPhone qui a pris la commande.
+    func paiementComptoir(_ id: String, _ p: Commande.PaiementComptoir) -> Bool {
+        archives.relire(forcer: false)
+        guard var k = archives.commandes.first(where: { $0.id == id }) else { return false }
+        if k.paiementComptoir != nil { return true }                    // déjà reçu (iPad qui renvoie)
+        k.paiementComptoir = p
+        k.reglement = .cb
+        archives.enregistrer(k)
+        if abs(p.montant - k.prix) > 0.009 {
+            JournalTechnique.partage.noter("Comptoir", "Pack de \(k.client) : payé \(Commande.euros(p.montant)) au lieu de \(Commande.euros(k.prix))")
+        }
+        JournalTechnique.partage.noter("Comptoir", "Pack payé par carte : \(k.client) · \(Commande.euros(p.montant)) · réf. \(p.reference) · reçu \(p.recu)")
+        Notifieur.partage.signaler(.paiement, titre: "Pack payé · carte",
+                                   texte: "\(k.client) · \(Commande.euros(p.montant))", id: "paiement-\(k.id)")
+        let presents = Set(serveur.connectes.map(\.appareil))
+        APNs.partage.bulle(titre: "Pack payé ✓", texte: "\(k.client) · \(k.chevaux.joined(separator: ", ")) · \(Commande.euros(p.montant))",
+                           pour: { a in !presents.contains(a.appareil) && a.nom == k.par })
+        return true
     }
 }

@@ -386,8 +386,8 @@ struct CommandesView: View {
                         Button { ouvrir(k) } label: {
                             HStack(spacing: 6) {
                                 PastilleStatut(statut: k.statut)
-                                if k.vente != nil {
-                                    // serveur de vente du stand : payé (Zettle, espèces) ou encore à encaisser
+                                if k.vente != nil || k.paiementComptoir != nil {
+                                    // serveur de vente du stand ou appli Comptoir : payé (carte Zettle…) ou encore à encaisser
                                     Pastille(texte: k.payee ? "Payé" : "À encaisser", genre: k.payee ? .ok : .attention)
                                 }
                                 VStack(alignment: .leading, spacing: 1) {
@@ -450,7 +450,10 @@ struct CommandesView: View {
                                 .buttonStyle(BoutonPlat()).font(.system(size: 12)).foregroundStyle(Theme.accent)
                             Text("Remise des prix : \(k.remise == true ? "oui" : k.remise == false ? "non" : "pas connue")")
                                 .font(.system(size: 12)).foregroundStyle(Theme.texteDiscret)
-                            if !(Etat.courant?.reglages.adresseServeurVente.isEmpty ?? true) || k.vente != nil {
+                            if let p = k.paiementComptoir {
+                                Text(k.texteVente + " · réf. \(p.reference)" + (p.carte.isEmpty ? "" : " · \(p.carte)"))
+                                    .font(.system(size: 12)).foregroundStyle(Theme.ok)
+                            } else if !(Etat.courant?.reglages.adresseServeurVente.isEmpty ?? true) || k.vente != nil {
                                 Text("Serveur de vente : " + k.texteVente)
                                     .font(.system(size: 12)).foregroundStyle(k.payee ? Theme.ok : Theme.texteDiscret)
                             }

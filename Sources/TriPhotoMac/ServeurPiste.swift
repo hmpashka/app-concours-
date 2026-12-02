@@ -27,6 +27,7 @@ final class ServeurPiste: ObservableObject {
         /// Appli Comptoir (02/12/2026) : reçoit seulement le thème et le serveur de vente.
         var comptoir = false
         var dernierServeurVente: [String]?
+        var derniersPacks: [PackAEncaisser]?
         /// Version du langage annoncée par l'iPhone (0 : pas encore dite).
         var version = 0
         /// Phrase à montrer si cet iPhone et ce Mac n'ont pas la même version (nil : tout va bien).
@@ -68,6 +69,8 @@ final class ServeurPiste: ObservableObject {
     var enregistrerCommande: ((Commande) -> Void)?
     /// Serveur de vente réglé dans Groom Pix (adresse, jeton), donné à l'appli Comptoir.
     var serveurVente: () -> (adresse: String, jeton: String) = { ("", "") }
+    /// Paiement carte reçu de l'appli Comptoir : écrit dans la commande (faux si la commande est introuvable).
+    var paiementComptoir: ((String, Commande.PaiementComptoir) -> Bool)?
 
     private var ecoute: NWListener?
     private var minuterie: Timer?
@@ -192,9 +195,23 @@ final class ServeurPiste: ObservableObject {
             connectes[i].comptoir = true
             connectes[i].appareil = appareil
             connectes[i].dernierServeurVente = nil
+            connectes[i].derniersPacks = nil
             if nouveau { JournalTechnique.partage.noter("Comptoir", appareil) }
             connectes[i].canal.envoyer(.mac(version: LienPiste.version, app: VersionApp.texte))
             connectes[i].canal.envoyer(.theme(ChoixTheme.courant.code))
+            actualiser()
+        case .paiementComptoir(let id, let montant, let reference, let recu, let carte):
+            let c = connectes[i]
+            let p = Commande.PaiementComptoir(montant: montant, reference: reference, recu: recu, carte: carte,
+                                              appareil: c.appareil)
+            if paiementComptoir?(id, p) != true {
+                // l'argent est encaissé : on le garde au journal même sans commande (supprimée entre-temps…)
+                JournalTechnique.partage.noter("Comptoir", "Paiement carte \(Commande.euros(montant)) réf. \(reference) reçu \(recu) : commande \(id) introuvable")
+                Notifieur.partage.signaler(.erreur, titre: "Paiement carte sans commande",
+                                           texte: "\(Commande.euros(montant)) · réf. \(reference) : commande introuvable, voir le journal")
+            }
+            // toujours confirmé : l'iPad arrête de le renvoyer (déjà payé, ou noté au journal)
+            c.canal.envoyer(.paiementEnregistre(id: id))
             actualiser()
         case .alerteVue(let boitier, _):
             alerteVue?(boitier)
@@ -304,7 +321,9 @@ final class ServeurPiste: ObservableObject {
         let r = resume()
         if minuterie {
             // rien de neuf depuis le dernier envoi : au plus un tour toutes les 30 s (heures « il y a x min », pause)
-            guard r.numero != numeroEnvoye || Date().timeIntervalSince(envoyeLe) >= 30 else { return }
+            // appli Comptoir branchée : toutes les 5 s, pour qu'un pack pris sur le Mac y arrive vite
+            let attente: TimeInterval = connectes.contains(where: \.comptoir) ? 5 : 30
+            guard r.numero != numeroEnvoye || Date().timeIntervalSince(envoyeLe) >= attente else { return }
         }
         numeroEnvoye = r.numero
         envoyeLe = Date()
@@ -321,6 +340,12 @@ final class ServeurPiste: ObservableObject {
                 if c.dernierServeurVente != [vente.adresse, vente.jeton] {
                     c.canal.envoyer(.serveurVente(adresse: vente.adresse, jeton: vente.jeton))
                     connectes[i].dernierServeurVente = [vente.adresse, vente.jeton]
+                }
+                // packs du concours pas encore payés, les plus récents d'abord
+                let packs = commandes.filter { !$0.payee }.sorted { $0.creeeLe > $1.creeeLe }.prefix(200).map(PackAEncaisser.init)
+                if c.derniersPacks != Array(packs) {
+                    c.canal.envoyer(.packsAEncaisser(liste: Array(packs)))
+                    connectes[i].derniersPacks = Array(packs)
                 }
                 continue
             }

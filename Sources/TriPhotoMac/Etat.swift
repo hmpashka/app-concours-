@@ -212,6 +212,7 @@ final class Etat: ObservableObject {
         }
         serveur.enregistrerCommande = { [weak self] k in self?.archives.enregistrer(k) }   // garde l'état du serveur de vente
         serveur.serveurVente = { [weak self] in (self?.reglages.adresseServeurVente ?? "", self?.jetonServeurVente ?? "") }
+        serveur.paiementComptoir = { [weak self] id, p in self?.paiementComptoir(id, p) ?? false }
         serveur.suivreEnDirect = { m.suivreEnDirect($0) }
         Etat.courant = self
         suiviVente.demarrer()

@@ -206,6 +206,30 @@ public struct Commande: Codable, Sendable, Equatable, Identifiable, Hashable {
     public var par: String
     /// Ce que le serveur de vente du stand en sait (numéro, payée…). Nil : pas encore envoyée.
     public var vente: EtatVente? = nil
+    /// Payée par carte sur l'appli Comptoir (iPad + lecteur Zettle) reliée à Groom Pix, sans serveur de vente (HUGO 02/12/2026).
+    public var paiementComptoir: PaiementComptoir? = nil
+
+    /// Paiement carte fait sur l'appli Comptoir : le lecteur Zettle a accepté ce montant.
+    public struct PaiementComptoir: Codable, Sendable, Equatable, Hashable {
+        public var montant: Double
+        /// Référence donnée au lecteur (« GP-1A2B3C4D ») et numéro du reçu Zettle.
+        public var reference: String
+        public var recu: String
+        /// Carte masquée (« **** 1234 »).
+        public var carte: String
+        public var payeLe: Date
+        /// iPad qui a encaissé.
+        public var appareil: String
+
+        public init(montant: Double, reference: String, recu: String = "", carte: String = "", payeLe: Date = Date(), appareil: String = "") {
+            self.montant = montant
+            self.reference = reference
+            self.recu = recu
+            self.carte = carte
+            self.payeLe = payeLe
+            self.appareil = appareil
+        }
+    }
 
     /// État de la commande sur le serveur de vente du stand (encaissement Zettle, espèces…).
     public struct EtatVente: Codable, Sendable, Equatable, Hashable {
@@ -239,10 +263,15 @@ public struct Commande: Codable, Sendable, Equatable, Identifiable, Hashable {
     }
 
     /// Payée sur le serveur du stand (carte Zettle, espèces ou ORGA).
-    public var payee: Bool { vente?.paye == true }
+    public var payee: Bool { vente?.paye == true || paiementComptoir != nil }
 
     /// « Payé · Carte bancaire 14:05 », « À encaisser · n° 1047 », « Pas encore au serveur ».
     public var texteVente: String {
+        if let p = paiementComptoir {
+            let f = DateFormatter()
+            f.dateFormat = "HH:mm"
+            return "Payé · Carte bancaire \(f.string(from: p.payeLe)) (comptoir)"
+        }
         guard let v = vente else { return "Pas encore au serveur" }
         if v.annulee { return "Annulée au serveur · n° \(v.numero)" }
         guard v.paye else { return "À encaisser · n° \(v.numero)" }
@@ -253,6 +282,8 @@ public struct Commande: Codable, Sendable, Equatable, Identifiable, Hashable {
 
     /// Garde l'état du serveur le plus récent (une copie ouverte à l'écran ne l'efface pas).
     public mutating func garderVente(de autre: Commande?) {
+        // un paiement carte n'est jamais perdu par une copie plus ancienne (iPhone, écran ouvert)
+        if paiementComptoir == nil, let p = autre?.paiementComptoir { paiementComptoir = p }
         guard let a = autre?.vente else { return }
         if vente == nil || a.luLe > vente!.luLe { vente = a }
     }
