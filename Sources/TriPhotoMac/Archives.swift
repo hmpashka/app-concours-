@@ -124,9 +124,11 @@ final class Archives: ObservableObject {
             .appendingPathComponent(k.id + ".json")
     }
 
-    func enregistrer(_ k: Commande) {
+    /// `toucher` faux : seul l'état du serveur de vente a changé (la commande n'est pas renvoyée au serveur).
+    func enregistrer(_ k: Commande, toucher: Bool = true) {
         var n = k
-        n.majLe = Date()
+        if toucher { n.majLe = Date() }
+        n.garderVente(de: commandes.first { $0.id == n.id })
         do {
             try ecrire(n, vers: fichier(n))
             if let i = commandes.firstIndex(where: { $0.id == n.id }) { commandes[i] = n } else { commandes.insert(n, at: 0) }

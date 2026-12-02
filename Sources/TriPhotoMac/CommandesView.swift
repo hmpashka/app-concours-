@@ -386,6 +386,10 @@ struct CommandesView: View {
                         Button { ouvrir(k) } label: {
                             HStack(spacing: 6) {
                                 PastilleStatut(statut: k.statut)
+                                if k.vente != nil {
+                                    // serveur de vente du stand : payé (Zettle, espèces) ou encore à encaisser
+                                    Pastille(texte: k.payee ? "Payé" : "À encaisser", genre: k.payee ? .ok : .attention)
+                                }
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text("\(k.client) · \(Commande.euros(k.prix))").font(.system(size: 12))
                                     Text(tousConcours ? k.nomConcours : k.chevaux.joined(separator: " · "))
@@ -446,6 +450,10 @@ struct CommandesView: View {
                                 .buttonStyle(BoutonPlat()).font(.system(size: 12)).foregroundStyle(Theme.accent)
                             Text("Remise des prix : \(k.remise == true ? "oui" : k.remise == false ? "non" : "pas connue")")
                                 .font(.system(size: 12)).foregroundStyle(Theme.texteDiscret)
+                            if !(Etat.courant?.reglages.adresseServeurVente.isEmpty ?? true) || k.vente != nil {
+                                Text("Serveur de vente : " + k.texteVente)
+                                    .font(.system(size: 12)).foregroundStyle(k.payee ? Theme.ok : Theme.texteDiscret)
+                            }
                         }
                     }
                     champ("Prix (€)") {
@@ -473,7 +481,7 @@ struct CommandesView: View {
                         .buttonStyle(BoutonStyle(principal: true)).keyboardShortcut(.defaultAction)
                         Button("Fermer") { ouverte = nil }.buttonStyle(BoutonStyle())
                         Spacer()
-                        Button("Supprimer (corbeille)") { if Visite.partagee.bloque("rien n'est supprimé") { return }; archives.supprimer(k); ouverte = nil }.buttonStyle(BoutonStyle())
+                        Button("Supprimer (corbeille)") { if Visite.partagee.bloque("rien n'est supprimé") { return }; Etat.courant?.suiviVente.annuler(k); archives.supprimer(k); ouverte = nil }.buttonStyle(BoutonStyle())
                     }
                     if !message.isEmpty { Text(message).font(.system(size: 12)).foregroundStyle(Theme.texteDiscret) }
                 }

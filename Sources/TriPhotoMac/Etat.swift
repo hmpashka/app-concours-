@@ -82,6 +82,12 @@ final class Etat: ObservableObject {
     @Published var motDePasseGalerieEnLigne: String = Trousseau.lire("galerie-en-ligne") {
         didSet { Trousseau.ecrire("galerie-en-ligne", motDePasseGalerieEnLigne); galerieEnLigneChangee() }
     }
+    /// Jeton du poste « Groom Pix » sur le serveur de vente du stand : dans le trousseau du Mac.
+    @Published var jetonServeurVente: String = Trousseau.lire("serveur-vente") {
+        didSet { Trousseau.ecrire("serveur-vente", jetonServeurVente) }
+    }
+    /// Envoi des packs au serveur de vente et lecture des paiements (Zettle, espèces), toutes les 30 s.
+    let suiviVente = SuiviServeurVente()
     @Published var montrerTerrain = false
     @Published var cloture: GenreCloture?
     /// Fenêtre « Commencer un nouveau concours » / « Rouvrir un concours rangé » (HUGO 26/11).
@@ -204,9 +210,10 @@ final class Etat: ObservableObject {
             self.archives.relire(forcer: false)          // les commandes prises sur les autres Mac (toutes les 20 s)
             return self.archives.commandes(concours: self.idConcours)
         }
-        serveur.enregistrerCommande = { [weak self] k in self?.archives.enregistrer(k) }
+        serveur.enregistrerCommande = { [weak self] k in self?.archives.enregistrer(k) }   // garde l'état du serveur de vente
         serveur.suivreEnDirect = { m.suivreEnDirect($0) }
         Etat.courant = self
+        suiviVente.demarrer()
         StandsUniFi.partages.demarrer()        // l'UDM de la remorque où le Mac est branché
         Notifieur.partage.surveiller(m) { [weak self] in self?.reglages.silenceBoitierMinutes ?? 5 }
         serveur.demarrer()

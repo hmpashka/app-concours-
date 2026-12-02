@@ -30,6 +30,8 @@ struct ReglagesView: View {
     @EnvironmentObject var etat: Etat
     @State private var testStand: (ok: Bool, texte: String)?
     @State private var testStandEnCours = false
+    @State private var testVente: (ok: Bool, texte: String)?
+    @State private var testVenteEnCours = false
     @State private var section: SectionReglages = .concours
     @State private var montrerEpreuves = false
     @State private var testGalerie = ""
@@ -416,6 +418,38 @@ struct ReglagesView: View {
             Text(etat.archives.message.isEmpty ? "En changeant de dossier, tout son contenu y est déplacé. \(etat.archives.listings.count) concours gardés, \(etat.archives.commandes.count) commandes."
                                                : etat.archives.message)
                 .font(.system(size: 11)).foregroundStyle(Theme.texteDiscret)
+            Divider()
+            Text("Serveur de vente du stand : les packs y partent tout seuls, on les encaisse au comptoir (appli Comptoir avec le lecteur Zettle, ou espèces) et Groom Pix prévient quand un pack est payé.")
+                .font(.system(size: 11)).foregroundStyle(Theme.texteDiscret).fixedSize(horizontal: false, vertical: true)
+            Ligne("Adresse du serveur") {
+                TextField("192.168.1.10 (vide : les packs restent dans Groom Pix)", text: $etat.reglages.adresseServeurVente)
+                    .textFieldStyle(.roundedBorder)
+            }
+            if !etat.reglages.adresseServeurVente.isEmpty {
+                Ligne("Jeton du poste") {
+                    SecureField("Admin du serveur › Postes › « Groom Pix » › 🔑 (gardé dans le trousseau)", text: Binding(
+                        get: { etat.jetonServeurVente },
+                        set: { etat.jetonServeurVente = $0.trimmingCharacters(in: .whitespacesAndNewlines) }))
+                        .textFieldStyle(.roundedBorder)
+                }
+                HStack {
+                    Button(testVenteEnCours ? "Essai en cours…" : "Tester la connexion") {
+                        testVenteEnCours = true
+                        Task {
+                            let r = await etat.suiviVente.tester(adresse: etat.reglages.adresseServeurVente, jeton: etat.jetonServeurVente)
+                            testVente = r
+                            testVenteEnCours = false
+                            if r.ok { await etat.suiviVente.tour() }
+                        }
+                    }
+                    .buttonStyle(BoutonStyle()).disabled(testVenteEnCours)
+                    if let t = testVente {
+                        Text(t.ok ? "✓ " + t.texte : t.texte).font(.system(size: 11)).foregroundStyle(t.ok ? Theme.ok : Theme.erreur)
+                    } else {
+                        TexteSuiviVente(suivi: etat.suiviVente)
+                    }
+                }
+            }
         }
     }
 
@@ -1215,5 +1249,15 @@ struct EtapeChemin: View {
         .frame(maxWidth: .infinity, minHeight: 58)
         .background(Theme.fond, in: RoundedRectangle(cornerRadius: 7))
         .overlay(RoundedRectangle(cornerRadius: 7).stroke(fort ? Theme.accent : Theme.bordure, lineWidth: 1))
+    }
+}
+
+/// Dernier tour du serveur de vente (« ✓ 12 commandes au serveur, 3 payées » ou l'erreur).
+struct TexteSuiviVente: View {
+    @ObservedObject var suivi: SuiviServeurVente
+    var body: some View {
+        if !suivi.etat.isEmpty {
+            Text(suivi.etat).font(.system(size: 11)).foregroundStyle(suivi.ok == false ? Theme.erreur : Theme.texteDiscret)
+        }
     }
 }

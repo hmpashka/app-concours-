@@ -14,6 +14,7 @@ enum Evenement: String, CaseIterable, Identifiable, Codable {
     case boitierSilencieux = "Boîtier silencieux"
     case erreur = "Erreur (chrono, serveur, galerie)"
     case commande = "Nouvelle commande de pack"
+    case paiement = "Pack payé (serveur de vente)"
     case remise = "Remise des prix copiée dans Drive"
     var id: String { rawValue }
 
@@ -22,7 +23,7 @@ enum Evenement: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .incident, .message: return .messages
         case .serie: return .aValider
-        case .commande: return .commandes
+        case .commande, .paiement: return .commandes
         default: return .accueil
         }
     }
@@ -74,6 +75,7 @@ final class Preferences: ObservableObject {
         .boitierSilencieux: .init(affichage: .banniere, son: "Tink", enRush: true),
         .erreur: .init(affichage: .alerte, son: "Basso", enRush: true),
         .commande: .init(affichage: .banniere, son: "Glass", enRush: false),
+        .paiement: .init(affichage: .banniere, son: "Purr", enRush: false),
         .remise: .init(affichage: .discret, son: "", enRush: false),
     ]
 

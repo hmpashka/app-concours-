@@ -255,6 +255,10 @@ struct CommandesPisteView: View {
                             Text("\(k.client) · \(Commande.euros(k.prix))").font(.system(size: 16, weight: .semibold))
                             Text(k.chevaux.joined(separator: " · ") + (k.telephone.isEmpty ? "" : " · \(k.telephone)"))
                                 .font(.system(size: 13)).foregroundStyle(Style.cremeDiscret).lineLimit(1)
+                            if k.vente != nil {
+                                Text(k.texteVente).font(.system(size: 12, weight: k.payee ? .semibold : .regular))
+                                    .foregroundStyle(k.payee ? Style.vertTexte : Style.orangeClair).lineLimit(1)
+                            }
                         }
                         Spacer()
                         Button {

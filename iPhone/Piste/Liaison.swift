@@ -183,7 +183,9 @@ final class Liaison: ObservableObject {
             NotifsPiste.partage.nouveaux(l, avant: messages, moi: nom)
             messages = l
         case .clients(let texte, let l): rechercheFaite = texte; clients = l
-        case .commandes(let l): commandes = l
+        case .commandes(let l):
+            NotifsPiste.partage.packsPayes(l, avant: commandes, moi: nom, stand: estStand)
+            commandes = l
         case .theme(let t):
             if t != theme { UserDefaults.standard.set(t, forKey: "theme"); theme = t }
         case .stand(let st):
@@ -310,6 +312,22 @@ final class NotifsPiste: NSObject, UNUserNotificationCenterDelegate {
             n.sound = .default
             n.threadIdentifier = "alertes"
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "alerte-" + a.id + "-\(Int(Date().timeIntervalSince1970))", content: n, trigger: nil))
+        }
+    }
+
+    /// Pack payé au comptoir (serveur de vente : carte Zettle ou espèces) : bulle pour qui l'a pris, et pour le mode
+    /// « Stand ». Rien au premier envoi de la liste (ce qui était déjà payé n'est pas nouveau).
+    func packsPayes(_ l: [Commande], avant: [Commande], moi: String, stand: Bool) {
+        guard !avant.isEmpty else { return }
+        let dejaPayes = Set(avant.filter(\.payee).map(\.id))
+        let connus = Set(avant.map(\.id))
+        for k in l where k.payee && !dejaPayes.contains(k.id) && connus.contains(k.id) && (stand || k.par == moi) {
+            let n = UNMutableNotificationContent()
+            n.title = "Pack payé ✓"
+            n.body = "\(k.client) · \(k.chevaux.joined(separator: ", ")) · \(Commande.euros(k.prix))"
+            n.sound = .default
+            n.threadIdentifier = "commandes"
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "paye-" + k.id, content: n, trigger: nil))
         }
     }
 

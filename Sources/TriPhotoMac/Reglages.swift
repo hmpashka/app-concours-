@@ -173,6 +173,8 @@ struct ReglagesConcours: Codable, Equatable {
 
     // 8. Commandes de pack photo
     var dossierListings = ""             // vide : iCloud Drive › Tri-photo Listings
+    /// Serveur de vente du stand (STANDPHOTO) : les packs y sont envoyés et payés (Zettle, espèces). Jeton : trousseau.
+    var adresseServeurVente = ""         // « 192.168.1.10 » ; vide : les packs restent dans Groom Pix
 
     init() {}
 
@@ -272,6 +274,7 @@ struct ReglagesConcours: Codable, Equatable {
         photosParRemise = lire(.photosParRemise, photosParRemise)
         attenteRemiseMinutes = lire(.attenteRemiseMinutes, attenteRemiseMinutes)
         dossierListings = lire(.dossierListings, dossierListings)
+        adresseServeurVente = lire(.adresseServeurVente, adresseServeurVente)
     }
 
     /// Clés des anciens réglages (un seul chrono), lues une fois pour les reprendre.

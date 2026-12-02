@@ -204,6 +204,58 @@ public struct Commande: Codable, Sendable, Equatable, Identifiable, Hashable {
     public var majLe: Date
     /// Qui l'a prise (« Mac », « Léa »…).
     public var par: String
+    /// Ce que le serveur de vente du stand en sait (numéro, payée…). Nil : pas encore envoyée.
+    public var vente: EtatVente? = nil
+
+    /// État de la commande sur le serveur de vente du stand (encaissement Zettle, espèces…).
+    public struct EtatVente: Codable, Sendable, Equatable, Hashable {
+        /// Numéro de commande du serveur (« 1047 »), à dire au comptoir.
+        public var numero: String
+        /// État en clair (« Nouvelle », « Pack payée à faire »…).
+        public var libelle: String
+        public var paye: Bool
+        /// « Carte bancaire », « Espèces », « ORGA ».
+        public var moyen: String?
+        public var payeLe: Date?
+        public var envoye: Bool
+        public var annulee: Bool
+        /// `majLe` de la version envoyée au serveur : une commande changée depuis est renvoyée.
+        public var envoyeeLe: Date
+        /// Dernière lecture sur le serveur (la plus récente l'emporte entre deux Mac ou l'iPhone).
+        public var luLe: Date
+
+        public init(numero: String, libelle: String, paye: Bool, moyen: String? = nil, payeLe: Date? = nil,
+                    envoye: Bool = false, annulee: Bool = false, envoyeeLe: Date, luLe: Date = Date()) {
+            self.numero = numero
+            self.libelle = libelle
+            self.paye = paye
+            self.moyen = moyen
+            self.payeLe = payeLe
+            self.envoye = envoye
+            self.annulee = annulee
+            self.envoyeeLe = envoyeeLe
+            self.luLe = luLe
+        }
+    }
+
+    /// Payée sur le serveur du stand (carte Zettle, espèces ou ORGA).
+    public var payee: Bool { vente?.paye == true }
+
+    /// « Payé · Carte bancaire 14:05 », « À encaisser · n° 1047 », « Pas encore au serveur ».
+    public var texteVente: String {
+        guard let v = vente else { return "Pas encore au serveur" }
+        if v.annulee { return "Annulée au serveur · n° \(v.numero)" }
+        guard v.paye else { return "À encaisser · n° \(v.numero)" }
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        return "Payé · " + [v.moyen, v.payeLe.map { f.string(from: $0) }].compactMap { $0 }.joined(separator: " ")
+    }
+
+    /// Garde l'état du serveur le plus récent (une copie ouverte à l'écran ne l'efface pas).
+    public mutating func garderVente(de autre: Commande?) {
+        guard let a = autre?.vente else { return }
+        if vente == nil || a.luLe > vente!.luLe { vente = a }
+    }
 
     public init(id: String = UUID().uuidString, concours: String, nomConcours: String, nom: String, prenom: String,
                 lignes: [Ligne], prix: Double, telephone: String = "", mail: String = "", reglement: Reglement = .cb,
