@@ -148,3 +148,33 @@ final class BoiteNoireTests: XCTestCase {
         XCTAssertFalse(a.memeQue(InstantaneNoir.depuis(s2, remorque: "A")))
     }
 }
+
+/// Reprise de l'historique : commandes anciennes de l'admin et anciens journaux, rangées par concours.
+final class HistoriqueNoirTests: XCTestCase {
+    func testRangementParConcoursOuWeekEnd() throws {
+        let l = ListingConcours(id: "B", nom: "Essai Indoor", debut: "21/11/2026", fin: "22/11/2026", couples: [])
+        let d = { (s: String) in LecteurAdminStand.date(s)! }
+        XCTAssertEqual(HistoriqueNoir.cible(d("2026-11-22 17:00:00"), listings: [l]).concours, "B")
+        XCTAssertEqual(HistoriqueNoir.cible(d("2026-11-23 09:00:00"), listings: [l]).concours, "B", "un jour de marge (le lundi)")
+        let sans = HistoriqueNoir.cible(d("2026-10-04 15:00:00"), listings: [l])      // dimanche 04/10
+        XCTAssertFalse(sans.listing)
+        XCTAssertEqual(sans.concours, "week-end-2026-10-03")
+        XCTAssertEqual(sans.nom, "Week-end du 03/10/2026")
+
+        let export = #"[{"Id": 1200, "Created At": "2026-10-04 15:00:00", "Total Price": "120", "User": "Client Ancien"}, {"Id": 2911, "Created At": "2026-11-22 17:20:00", "Total Price": "45", "User": "Autre"}]"#
+        let v = HistoriqueNoir.ventes(parStatut: ["2": try LecteurAdminStand.lignes(json: Data(export.utf8))], parPaiement: [:],
+                                      listings: [l], remorque: "Remorque A")
+        XCTAssertEqual(Set(v.map(\.concours)), ["B", "week-end-2026-10-03"])
+        XCTAssertTrue(v.allSatisfy(\.paye))
+    }
+
+    func testAncienJournal() throws {
+        let jour = LecteurAdminStand.date("2026-11-22")!
+        let e = HistoriqueNoir.evenements(journal: "14:03:12 · NAS · absent\nligne abîmée\n14:07:00 · NAS · OK · revenu\n",
+                                          jour: jour, remorque: "A")
+        XCTAssertEqual(e.count, 2)
+        XCTAssertEqual(e[0].sujet, "NAS")
+        XCTAssertEqual(e[1].texte, "OK · revenu")
+        XCTAssertEqual(Calendar.current.component(.hour, from: e[0].date), 14)
+    }
+}

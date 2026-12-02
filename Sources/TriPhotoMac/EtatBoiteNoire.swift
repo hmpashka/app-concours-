@@ -93,15 +93,60 @@ final class EcrivainBoiteNoire: @unchecked Sendable {
     func ventesAdmin(_ v: [VenteNoire]) {
         file.async {
             guard let d = self.dossier else { return }
-            let u = d.appendingPathComponent("ventes-admin.json")
-            let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
-            var toutes = Dictionary(((try? Data(contentsOf: u)).flatMap { try? dec.decode([VenteNoire].self, from: $0) } ?? [])
-                .map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-            let avant = toutes
-            for x in v { toutes[x.id] = x }
-            guard toutes != avant else { return }
-            try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
-            try? Self.encodeur.encode(toutes.values.sorted { $0.date < $1.date }).write(to: u, options: .atomic)
+            Self.fusionner(v, dans: d)
+        }
+    }
+
+    private static func fusionner(_ v: [VenteNoire], dans d: URL) {
+        let u = d.appendingPathComponent("ventes-admin.json")
+        let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
+        var toutes = Dictionary(((try? Data(contentsOf: u)).flatMap { try? dec.decode([VenteNoire].self, from: $0) } ?? [])
+            .map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let avant = toutes
+        for x in v { toutes[x.id] = x }
+        guard toutes != avant else { return }
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        try? encodeur.encode(toutes.values.sorted { $0.date < $1.date }).write(to: u, options: .atomic)
+    }
+
+    /// concours.json d'un concours repris : créé, ou élargi aux dates trouvées (le nom d'un listing l'emporte).
+    private static func elargir(_ d: URL, concours: String, nom: String, remorque: String, dates: [Date], listing: Bool) {
+        guard let mini = dates.min(), let maxi = dates.max() else { return }
+        let u = d.appendingPathComponent("concours.json")
+        let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
+        var c = (try? Data(contentsOf: u)).flatMap { try? dec.decode(ConcoursNoir.self, from: $0) }
+            ?? ConcoursNoir(concours: concours, nom: nom, remorque: remorque, debut: mini, fin: maxi)
+        c.debut = min(c.debut, mini)
+        c.fin = max(c.fin, maxi)
+        if c.nom.isEmpty || listing { c.nom = nom }
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        try? encodeur.encode(c).write(to: u, options: .atomic)
+    }
+
+    /// Reprise de l'historique (HUGO 02/12/2026) : les commandes de l'admin rangées par concours (fusionnées, jamais
+    /// perdues), et les anciens journaux techniques réécrits dans « evenements-import-<jour>.jsonl ».
+    /// Refaire la reprise ne double rien.
+    func reprendre(racine: URL, remorque: String, ventes: [VenteNoire],
+                   journaux: [(cible: HistoriqueNoir.Cible, jour: Date, evenements: [EvenementNoir])],
+                   fini: @escaping @Sendable () -> Void) {
+        file.async {
+            for (concours, vs) in Dictionary(grouping: ventes, by: \.concours) {
+                let d = Self.dossier(racine: racine, concours: concours, remorque: remorque)
+                Self.fusionner(vs, dans: d)
+                Self.elargir(d, concours: concours, nom: vs[0].nomConcours, remorque: remorque, dates: vs.map(\.date),
+                             listing: !concours.hasPrefix("week-end-"))
+            }
+            for j in journaux where !j.evenements.isEmpty {
+                let d = Self.dossier(racine: racine, concours: j.cible.concours, remorque: remorque)
+                let lignes = j.evenements.compactMap { try? Self.encodeur.encode($0) }
+                var data = Data()
+                for l in lignes { data.append(l); data.append(0x0A) }
+                try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+                try? data.write(to: d.appendingPathComponent("evenements-import-\(self.jour.string(from: j.jour)).jsonl"), options: .atomic)
+                Self.elargir(d, concours: j.cible.concours, nom: j.cible.nom, remorque: remorque,
+                             dates: j.evenements.map(\.date), listing: j.cible.listing)
+            }
+            fini()
         }
     }
 }
@@ -114,6 +159,8 @@ final class BoiteNoire: ObservableObject {
     /// État de la lecture de l'admin du stand (« Lu à 14:05 · 41 commandes », « injoignable… »).
     @Published private(set) var etatAdmin = ""
     @Published private(set) var champsAdmin: [String] = []
+    /// État de la reprise de l'historique.
+    @Published private(set) var etatReprise = ""
     let ecrivain = EcrivainBoiteNoire()
     private(set) var racine: URL
     private var suivi: Task<Void, Never>?
@@ -152,7 +199,57 @@ final class BoiteNoire: ObservableObject {
             }
         }
         concours = cs.sorted { $0.debut > $1.debut }
-        ventesAdmin = vs
+        // une commande reprise de l'historique (rangée par week-end) puis lue pendant son concours : on garde la
+        // version rangée dans le vrai concours
+        var parId: [String: VenteNoire] = [:]
+        for v in vs {
+            if let a = parId[v.id], !a.concours.hasPrefix("week-end-"), v.concours.hasPrefix("week-end-") { continue }
+            parId[v.id] = v
+        }
+        ventesAdmin = Array(parId.values)
+    }
+
+    /// Reprise de tout l'historique : commandes de l'admin du stand (si réglé et joignable) et anciens journaux
+    /// techniques de ce Mac. Renvoie le texte à afficher.
+    @discardableResult
+    func reprendreHistorique(_ etat: Etat) async -> String {
+        etatReprise = "Reprise en cours…"
+        let remorque = etat.nomRemorque
+        let listings = etat.archives.listings
+        var ventes: [VenteNoire] = []
+        var avertissement = ""
+        if let client = ClientAdminStand(adresse: etat.reglages.adresseAdminStand, identifiant: etat.reglages.identifiantAdminStand,
+                                         motDePasse: etat.motDePasseAdminStand) {
+            etatReprise = "Lecture de tout l'historique de l'admin…"
+            do {
+                let (s, p) = try await client.toutLire()
+                ventes = HistoriqueNoir.ventes(parStatut: s, parPaiement: p, listings: listings, remorque: remorque)
+            } catch {
+                avertissement = "Admin : \(error.localizedDescription). "
+            }
+        } else {
+            avertissement = "Admin du stand pas réglé (Réglages 9) : seuls les journaux sont repris. "
+        }
+        // anciens journaux techniques de ce Mac : seulement les jours de concours (listing ou ventes ce jour-là)
+        let joursVentes = Set(ventes.map { Calendar.current.startOfDay(for: $0.date) })
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
+        var journaux: [(cible: HistoriqueNoir.Cible, jour: Date, evenements: [EvenementNoir])] = []
+        for u in JournalTechnique.partage.fichiers() {
+            let nom = u.deletingPathExtension().lastPathComponent.replacingOccurrences(of: "journal-technique-", with: "")
+            guard let jour = f.date(from: nom), let texte = try? String(contentsOf: u, encoding: .utf8) else { continue }
+            let c = HistoriqueNoir.cible(jour, listings: listings)
+            guard c.listing || joursVentes.contains(jour) else { continue }
+            journaux.append((c, jour, HistoriqueNoir.evenements(journal: texte, jour: jour, remorque: remorque)))
+        }
+        let racine = self.racine
+        await withCheckedContinuation { (suite: CheckedContinuation<Void, Never>) in
+            ecrivain.reprendre(racine: racine, remorque: remorque, ventes: ventes, journaux: journaux) { suite.resume() }
+        }
+        relire()
+        let n = Set(ventes.map(\.concours)).union(journaux.map { $0.cible.concours }).count
+        etatReprise = avertissement + "Repris : \(ventes.count) commande\(ventes.count > 1 ? "s" : "") de l'admin et \(journaux.count) journée\(journaux.count > 1 ? "s" : "") de journal, rangées dans \(n) concours (remorque « \(remorque) »)."
+        JournalTechnique.partage.noter("Boîte noire", etatReprise)
+        return etatReprise
     }
 
     private func lignes<T: Decodable>(_ type: T.Type, prefixe: String, concours c: String, remorques: [String]) -> [T] {

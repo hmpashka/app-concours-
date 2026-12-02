@@ -190,3 +190,67 @@ public enum LecteurAdminStand {
         return nil
     }
 }
+
+// MARK: - Reprise de l'historique (HUGO 02/12/2026 : « importer un historique »)
+
+/// Rattache une date (commande ancienne, ligne de journal) à un concours : celui du listing dont les dates
+/// l'encadrent (un jour de marge de chaque côté), sinon le week-end de cette date (« Week-end du 21/11/2026 »).
+public enum HistoriqueNoir {
+    public struct Cible: Sendable, Equatable, Hashable {
+        public var concours: String
+        public var nom: String
+        /// Vrai : trouvé dans un listing ; faux : rangé par week-end.
+        public var listing: Bool
+    }
+
+    public static func cible(_ date: Date, listings: [ListingConcours], calendrier: Calendar = .current) -> Cible {
+        let jour = calendrier.startOfDay(for: date)
+        var meilleur: (ListingConcours, TimeInterval)?
+        for l in listings {
+            guard let d = FichierEngages.dateDepuisFR(l.debut).map({ calendrier.startOfDay(for: $0) }) else { continue }
+            let f = FichierEngages.dateDepuisFR(l.fin).map { calendrier.startOfDay(for: $0) } ?? d
+            guard let a = calendrier.date(byAdding: .day, value: -1, to: d),
+                  let b = calendrier.date(byAdding: .day, value: 1, to: f), jour >= a, jour <= b else { continue }
+            let ecart = abs(jour.timeIntervalSince(d))
+            if meilleur == nil || ecart < meilleur!.1 { meilleur = (l, ecart) }
+        }
+        if let m = meilleur { return Cible(concours: m.0.id, nom: m.0.nom, listing: true) }
+        // pas de listing : le samedi de la semaine (lundi → dimanche)
+        var c = calendrier
+        c.firstWeekday = 2
+        let debutSemaine = c.dateInterval(of: .weekOfYear, for: jour)?.start ?? jour
+        let samedi = c.date(byAdding: .day, value: 5, to: debutSemaine) ?? jour
+        let f = DateFormatter()
+        f.calendar = calendrier
+        f.dateFormat = "yyyy-MM-dd"
+        let affiche = DateFormatter()
+        affiche.calendar = calendrier
+        affiche.dateFormat = "dd/MM/yyyy"
+        return Cible(concours: "week-end-" + f.string(from: samedi), nom: "Week-end du \(affiche.string(from: samedi))", listing: false)
+    }
+
+    /// Toutes les commandes de l'admin (tout son historique), chacune rangée dans son concours.
+    public static func ventes(parStatut: [String: [[String: String]]], parPaiement: [String: [[String: String]]],
+                              listings: [ListingConcours], remorque: String, calendrier: Calendar = .current) -> [VenteNoire] {
+        LecteurAdminStand.ventes(parStatut: parStatut, parPaiement: parPaiement, depuis: .distantPast, concours: "",
+                                 nomConcours: "", remorque: remorque)
+            .map { v in
+                let c = cible(v.date, listings: listings, calendrier: calendrier)
+                var n = v
+                n.concours = c.concours
+                n.nomConcours = c.nom
+                return n
+            }
+    }
+
+    /// Lignes d'un ancien journal technique (« 14:03:12 · NAS · absent ») du jour `jour`.
+    public static func evenements(journal texte: String, jour: Date, remorque: String, calendrier: Calendar = .current) -> [EvenementNoir] {
+        texte.split(separator: "\n").compactMap { l -> EvenementNoir? in
+            let morceaux = l.components(separatedBy: " · ")
+            guard morceaux.count >= 3 else { return nil }
+            let h = morceaux[0].split(separator: ":").compactMap { Int($0) }
+            guard h.count == 3, let d = calendrier.date(bySettingHour: h[0], minute: h[1], second: h[2], of: jour) else { return nil }
+            return EvenementNoir(date: d, remorque: remorque, sujet: morceaux[1], texte: morceaux.dropFirst(2).joined(separator: " · "))
+        }
+    }
+}

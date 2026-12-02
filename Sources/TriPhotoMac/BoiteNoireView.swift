@@ -596,6 +596,16 @@ struct BoiteNoireView: View {
                 Button { exporterCSV() } label: { Label("Ventes (tableur)", systemImage: "tablecells") }.buttonStyle(BoutonStyle())
                 Button { exporterPDF() } label: { Label("Bilan du concours (PDF)", systemImage: "doc.richtext") }.buttonStyle(BoutonStyle())
                     .disabled(concoursActuel == nil)
+                titreSection("Historique")
+                Button { Task { await boite.reprendreHistorique(etat) } } label: {
+                    Label("Reprendre l'historique", systemImage: "clock.arrow.circlepath")
+                }
+                .buttonStyle(BoutonStyle())
+                .disabled(boite.etatReprise.hasSuffix("…"))
+                .help("Toutes les anciennes commandes de l'admin du stand et les anciens journaux de ce Mac, rangés par concours (d'après les listings, sinon par week-end). Peut se refaire : rien n'est doublé.")
+                if !boite.etatReprise.isEmpty {
+                    Text(boite.etatReprise).font(.system(size: 11)).foregroundStyle(Theme.texteDiscret).fixedSize(horizontal: false, vertical: true)
+                }
                 if !boite.etatAdmin.isEmpty {
                     titreSection("Admin du stand")
                     Text(boite.etatAdmin).font(.system(size: 11)).foregroundStyle(Theme.texteDiscret).fixedSize(horizontal: false, vertical: true)
