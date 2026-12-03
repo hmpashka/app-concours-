@@ -289,7 +289,7 @@ struct BoiteNoireView: View {
         let photos = instantanesFiltres.last?.photos
         let incidents = evenementsFiltres.filter { $0.genre == .alerte }.count
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 6), spacing: 10) {
-            TuileNoire(titre: "Chiffre", valeur: VerrouChiffres.euros(c.total), detail: parRem.count > 1 ? parRem.map { "\($0.remorque) \(VerrouChiffres.euros($0.chiffres.total))" }.joined(separator: " · ") : "", or: true)
+            TuileNoire(titre: "Chiffre", valeur: VerrouChiffres.euros(c.total), detail: detailChiffre(c, parRem), or: true)
             TuileNoire(titre: "Commandes", valeur: "\(c.commandes)", detail: "\(c.packs) packs · \(c.admin) admin")
             TuileNoire(titre: "Payé", valeur: VerrouChiffres.euros(c.paye), detail: "CB \(VerrouChiffres.euros(c.payeCB)) · ES \(VerrouChiffres.euros(c.payeES))")
             TuileNoire(titre: "Reste à encaisser", valeur: VerrouChiffres.euros(c.reste), detail: "\(c.nbReste) commande\(c.nbReste > 1 ? "s" : "")",
@@ -298,6 +298,14 @@ struct BoiteNoireView: View {
             TuileNoire(titre: photos == nil ? "Incidents" : "Photos", valeur: photos.map { "\($0)" } ?? "\(incidents)",
                   detail: photos == nil ? "" : "\(incidents) incident\(incidents > 1 ? "s" : "")")
         }
+    }
+
+    /// Sous le chiffre : l'objectif du week-end (en euros, caché par le code) ou le chiffre de chaque remorque.
+    private func detailChiffre(_ c: StatsNoires.Chiffres, _ parRem: [(remorque: String, chiffres: StatsNoires.Chiffres)]) -> String {
+        if let id = concoursActuel?.id, let o = boite.objectifsCA[id], o > 0 {
+            return verrou.cache ? "objectif •••• €" : "objectif \(Commande.euros(o)) · \(Int((c.total / o * 100).rounded())) %"
+        }
+        return parRem.count > 1 ? parRem.map { "\($0.remorque) \(VerrouChiffres.euros($0.chiffres.total))" }.joined(separator: " · ") : ""
     }
 
     private func tableVentes(_ ventes: [VenteNoire]) -> some View {

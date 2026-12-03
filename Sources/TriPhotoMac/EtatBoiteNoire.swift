@@ -163,8 +163,10 @@ final class BoiteNoire: ObservableObject {
     @Published private(set) var etatReprise = ""
     /// Objectif de chaque concours en packs (« <concours>/objectif.json », commun aux remorques).
     @Published private(set) var objectifs: [String: Int] = [:]
+    /// Objectif de chiffre d'affaires du week-end, en euros (HUGO 03/12/2026) ; caché par le code des chiffres.
+    @Published private(set) var objectifsCA: [String: Double] = [:]
 
-    private struct ObjectifNoir: Codable { var concours: String; var packs: Int }
+    private struct ObjectifNoir: Codable { var concours: String; var packs: Int; var euros: Double? }
     let ecrivain = EcrivainBoiteNoire()
     private(set) var racine: URL
     private var suivi: Task<Void, Never>?
@@ -187,12 +189,13 @@ final class BoiteNoire: ObservableObject {
         var cs: [ConcoursNoir] = []
         var vs: [VenteNoire] = []
         var obj: [String: Int] = [:]
+        var objCA: [String: Double] = [:]
         if let e = fm.enumerator(at: racine, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
             for case let u as URL in e {
                 switch u.lastPathComponent {
                 case "concours.json": if let c = lireJSON(ConcoursNoir.self, u) { cs.append(c) }
                 case "ventes-admin.json": vs += lireJSON([VenteNoire].self, u) ?? []
-                case "objectif.json": if let o = lireJSON(ObjectifNoir.self, u) { obj[o.concours] = o.packs }
+                case "objectif.json": if let o = lireJSON(ObjectifNoir.self, u) { obj[o.concours] = o.packs; objCA[o.concours] = o.euros ?? 0 }
                 default: break
                 }
             }
@@ -206,6 +209,7 @@ final class BoiteNoire: ObservableObject {
         }
         concours = cs.sorted { $0.debut > $1.debut }
         objectifs = obj
+        objectifsCA = objCA
         // une commande reprise de l'historique (rangée par week-end) puis lue pendant son concours : on garde la
         // version rangée dans le vrai concours
         var parId: [String: VenteNoire] = [:]
@@ -220,9 +224,30 @@ final class BoiteNoire: ObservableObject {
     func fixerObjectif(concours c: String, packs: Int) {
         guard !c.isEmpty else { return }
         objectifs[c] = max(0, packs)
+        ecrireObjectif(c)
+    }
+
+    /// Fixe l'objectif de chiffre d'affaires du week-end (0 : pas d'objectif).
+    func fixerObjectifCA(concours c: String, euros: Double) {
+        guard !c.isEmpty else { return }
+        objectifsCA[c] = max(0, euros)
+        ecrireObjectif(c)
+    }
+
+    private func ecrireObjectif(_ c: String) {
         let d = racine.appendingPathComponent(NomDossier.nettoyer(c), isDirectory: true)
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
-        try? JSONEncoder().encode(ObjectifNoir(concours: c, packs: max(0, packs))).write(to: d.appendingPathComponent("objectif.json"), options: .atomic)
+        let o = ObjectifNoir(concours: c, packs: objectifs[c] ?? 0, euros: (objectifsCA[c] ?? 0) > 0 ? objectifsCA[c] : nil)
+        try? JSONEncoder().encode(o).write(to: d.appendingPathComponent("objectif.json"), options: .atomic)
+    }
+
+    /// Objectif de CA proposé : le chiffre du dernier concours du même nom.
+    func objectifCAPropose(concours c: String, nom: String, ventes: [VenteNoire]) -> Double? {
+        let n = Commandes.normaliser(nom)
+        guard !n.isEmpty else { return nil }
+        guard let avant = concours.filter({ $0.concours != c && Commandes.normaliser($0.nom) == n }).max(by: { $0.debut < $1.debut }) else { return nil }
+        let total = StatsNoires.chiffres(ventes.filter { $0.concours == avant.concours }).total
+        return total > 0 ? total.rounded() : nil
     }
 
     /// Objectif proposé : les packs vendus au dernier concours du même nom (l'an dernier en général).

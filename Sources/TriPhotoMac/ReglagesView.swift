@@ -1319,6 +1319,8 @@ struct ChampObjectif: View {
     /// Lu seulement quand le nom change (pas à chaque affichage des Réglages).
     var ventes: () -> [VenteNoire]
     @State private var propose: Int?
+    @State private var proposeCA: Double?
+    @ObservedObject private var verrou = VerrouChiffres.partage
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -1333,15 +1335,34 @@ struct ChampObjectif: View {
                 }
                 Spacer()
             }
+            HStack(spacing: 8) {
+                if verrou.cache {
+                    Text(VerrouChiffres.euros(boite.objectifsCA[concours] ?? 0)).font(.system(size: 13)).blur(radius: 4)
+                    Text("de chiffre sur le week-end").font(.system(size: 13)).foregroundStyle(Theme.texteDiscret)
+                    BoutonCadenas()
+                } else {
+                    TextField("0", value: Binding(get: { boite.objectifsCA[concours] ?? 0 },
+                                                  set: { boite.fixerObjectifCA(concours: concours, euros: $0) }), format: .number)
+                        .textFieldStyle(.roundedBorder).frame(width: 90).monospacedDigit()
+                    Text("€ de chiffre sur le week-end").font(.system(size: 13)).foregroundStyle(Theme.texteDiscret)
+                    if let p = proposeCA, (boite.objectifsCA[concours] ?? 0) == 0 {
+                        Button("Prendre \(Commande.euros(p))") { boite.fixerObjectifCA(concours: concours, euros: p) }
+                            .buttonStyle(BoutonStyle()).help("Chiffre du même concours la dernière fois")
+                    }
+                }
+                Spacer()
+            }
             Text(concours.isEmpty ? "Donne d'abord un nom au concours (ou ajoute son fichier FFE)."
-                                  : "Montré sur l'iPad du stand. 0 : pas d'objectif.")
+                                  : "Les packs sont montrés sur l'iPad du stand ; le chiffre reste caché derrière le code. 0 : pas d'objectif.")
                 .font(.system(size: 11)).foregroundStyle(Theme.texteTresDiscret)
         }
         .disabled(concours.isEmpty)
         .task(id: concours + "|" + nom) {
             try? await Task.sleep(nanoseconds: 400_000_000)     // on attend que la frappe du nom se calme
             if Task.isCancelled { return }
-            propose = boite.objectifPropose(concours: concours, nom: nom, ventes: ventes())
+            let v = ventes()
+            propose = boite.objectifPropose(concours: concours, nom: nom, ventes: v)
+            proposeCA = boite.objectifCAPropose(concours: concours, nom: nom, ventes: v)
         }
     }
 }
