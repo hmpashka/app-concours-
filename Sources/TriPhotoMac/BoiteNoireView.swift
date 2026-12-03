@@ -16,6 +16,7 @@ struct BoiteNoireView: View {
     @ObservedObject var boite: BoiteNoire
     @ObservedObject var archives: Archives
     @ObservedObject var liaisons: SuiviLiaisons
+    @ObservedObject private var verrou = VerrouChiffres.partage
     @Environment(\.accessibilityReduceMotion) private var reduire
 
     enum Vue: String, CaseIterable, Identifiable {
@@ -147,6 +148,7 @@ struct BoiteNoireView: View {
             }
             .animation(reduire ? nil : .easeOut(duration: 0.18), value: cleContenu)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .topTrailing) { if vue != .liaisons { BoutonCadenas().padding(14) } }
             .repere("boite.contenu")
             if etat.voirDroit {
                 Divider().overlay(Theme.bordure)
@@ -287,12 +289,12 @@ struct BoiteNoireView: View {
         let photos = instantanesFiltres.last?.photos
         let incidents = evenementsFiltres.filter { $0.genre == .alerte }.count
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 6), spacing: 10) {
-            TuileNoire(titre: "Chiffre", valeur: Commande.euros(c.total), detail: parRem.count > 1 ? parRem.map { "\($0.remorque) \(Commande.euros($0.chiffres.total))" }.joined(separator: " · ") : "", or: true)
+            TuileNoire(titre: "Chiffre", valeur: VerrouChiffres.euros(c.total), detail: parRem.count > 1 ? parRem.map { "\($0.remorque) \(VerrouChiffres.euros($0.chiffres.total))" }.joined(separator: " · ") : "", or: true)
             TuileNoire(titre: "Commandes", valeur: "\(c.commandes)", detail: "\(c.packs) packs · \(c.admin) admin")
-            TuileNoire(titre: "Payé", valeur: Commande.euros(c.paye), detail: "CB \(Commande.euros(c.payeCB)) · ES \(Commande.euros(c.payeES))")
-            TuileNoire(titre: "Reste à encaisser", valeur: Commande.euros(c.reste), detail: "\(c.nbReste) commande\(c.nbReste > 1 ? "s" : "")",
+            TuileNoire(titre: "Payé", valeur: VerrouChiffres.euros(c.paye), detail: "CB \(VerrouChiffres.euros(c.payeCB)) · ES \(VerrouChiffres.euros(c.payeES))")
+            TuileNoire(titre: "Reste à encaisser", valeur: VerrouChiffres.euros(c.reste), detail: "\(c.nbReste) commande\(c.nbReste > 1 ? "s" : "")",
                   couleur: c.reste > 0 ? Theme.orange : nil)
-            TuileNoire(titre: "Panier moyen", valeur: Commande.euros(c.panierMoyen.rounded()), detail: c.orga > 0 ? "\(c.orga) ORGA à part" : "")
+            TuileNoire(titre: "Panier moyen", valeur: VerrouChiffres.euros(c.panierMoyen.rounded()), detail: c.orga > 0 ? "\(c.orga) ORGA à part" : "")
             TuileNoire(titre: photos == nil ? "Incidents" : "Photos", valeur: photos.map { "\($0)" } ?? "\(incidents)",
                   detail: photos == nil ? "" : "\(incidents) incident\(incidents > 1 ? "s" : "")")
         }
@@ -319,7 +321,7 @@ struct BoiteNoireView: View {
                             Text(v.quoi + (v.chevaux.isEmpty ? "" : " · " + v.chevaux.joined(separator: ", "))).lineLimit(1)
                                 .foregroundStyle(Theme.texteDiscret)
                             Text(v.remorque.isEmpty ? "?" : String(v.remorque.split(separator: " ").last ?? ""))
-                            Text(Commande.euros(v.montant)).monospacedDigit()
+                            Text(VerrouChiffres.euros(v.montant)).monospacedDigit()
                             PastillePaiement(vente: v)
                         }
                         .font(.system(size: 12))
@@ -342,17 +344,18 @@ struct BoiteNoireView: View {
             HStack(alignment: .bottom, spacing: 6) {
                 ForEach(Array(barres.enumerated()), id: \.offset) { _, b in
                     VStack(spacing: 4) {
-                        Text(Commande.euros(b.2)).font(.system(size: 9)).foregroundStyle(Theme.texteDiscret).lineLimit(1)
+                        Text(VerrouChiffres.euros(b.2)).font(.system(size: 9)).foregroundStyle(Theme.texteDiscret).lineLimit(1)
                         RoundedRectangle(cornerRadius: 3)
                             .fill(rems.first == b.1 ? Theme.accent : Color(hex: 0x5B8FC7))
                             .frame(height: CGFloat(max(4, 110 * b.2 / maxi)))
                         Text(b.0).font(.system(size: 9)).foregroundStyle(Theme.texteTresDiscret).lineLimit(1)
                     }
                     .frame(maxWidth: .infinity)
-                    .help("\(b.0) · \(b.1) : \(Commande.euros(b.2))")
+                    .help("\(b.0) · \(b.1) : \(VerrouChiffres.euros(b.2))")
                 }
             }
             .frame(height: 150, alignment: .bottom)
+            .blur(radius: verrou.cache ? 8 : 0)
             Text(rems.count > 1 ? "Or = \(rems[0]) · bleu = \(rems.dropFirst().joined(separator: ", "))" : "Chiffre des derniers concours")
                 .font(.system(size: 11)).foregroundStyle(Theme.texteDiscret)
         }
@@ -440,7 +443,7 @@ struct BoiteNoireView: View {
                                     Text(f.chevaux.prefix(3).joined(separator: " · ")).font(.system(size: 11)).foregroundStyle(Theme.texteDiscret).lineLimit(1)
                                 }
                                 Spacer()
-                                Text(Commande.euros(f.total)).font(.system(size: 12)).monospacedDigit().foregroundStyle(Theme.accent)
+                                Text(VerrouChiffres.euros(f.total)).font(.system(size: 12)).monospacedDigit().foregroundStyle(Theme.accent)
                             }
                             .padding(.horizontal, 10).padding(.vertical, 6)
                             .background(choisie?.id == f.id ? Theme.selection : Color.clear, in: RoundedRectangle(cornerRadius: 6))
@@ -473,7 +476,7 @@ struct BoiteNoireView: View {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
                 TuileNoire(titre: "Concours vus", valeur: "\(f.concoursVus.count)")
                 TuileNoire(titre: "Commandes", valeur: "\(f.ventes.filter { !$0.annulee }.count)")
-                TuileNoire(titre: "Total dépensé", valeur: Commande.euros(f.total), or: true)
+                TuileNoire(titre: "Total dépensé", valeur: VerrouChiffres.euros(f.total), or: true)
                 TuileNoire(titre: "Dernier achat", valeur: f.derniere.map { $0.formatted(.dateTime.day().month(.abbreviated).locale(Locale(identifier: "fr_FR"))) } ?? "—")
             }
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 7) {
@@ -484,7 +487,7 @@ struct BoiteNoireView: View {
                         Text(v.nomConcours).lineLimit(1)
                         Text(v.chevaux.joined(separator: ", ")).lineLimit(1)
                         Text(v.source == .admin ? "Admin n° \(v.numeroAdmin)" : "Pack").foregroundStyle(Theme.texteDiscret)
-                        Text(Commande.euros(v.montant)).monospacedDigit()
+                        Text(VerrouChiffres.euros(v.montant)).monospacedDigit()
                         PastillePaiement(vente: v)
                     }
                     .font(.system(size: 12))
@@ -524,7 +527,8 @@ struct BoiteNoireView: View {
                                 .frame(maxHeight: .infinity, alignment: .center)
                         }
                         .frame(height: 18)
-                        Text("\(Int((e.part * 100).rounded())) % · \(Commande.euros(e.montant.rounded()))")
+                        .blur(radius: verrou.cache ? 6 : 0)
+                        Text("\(Int((e.part * 100).rounded())) % · \(VerrouChiffres.euros(e.montant.rounded()))")
                             .font(.system(size: 11)).monospacedDigit().foregroundStyle(Theme.texteDiscret).frame(width: 120, alignment: .trailing)
                     }
                     .help("\(e.acheteurs) acheteurs sur \(e.engages) engagés")
@@ -546,7 +550,8 @@ struct BoiteNoireView: View {
                                 RoundedRectangle(cornerRadius: 3)
                                     .fill(Theme.accent.opacity(v == 0 ? 0.06 : 0.15 + 0.85 * v / maxCase))
                                     .frame(height: 22)
-                                    .help("\(noms[j - 1].capitalized) \(h) h : \(Commande.euros(v.rounded()))")
+                                    .blur(radius: verrou.cache ? 5 : 0)
+                                    .help("\(noms[j - 1].capitalized) \(h) h : \(VerrouChiffres.euros(v.rounded()))")
                             }
                         }
                     }
@@ -578,11 +583,11 @@ struct BoiteNoireView: View {
                         GridRow {
                             Text(f.date(from: m.mois).map { affiche.string(from: $0).capitalized } ?? m.mois).fontWeight(.semibold)
                             Text("\(m.chiffres.commandes)")
-                            Text(Commande.euros(m.chiffres.total)).foregroundStyle(Theme.accent)
-                            Text(Commande.euros(m.chiffres.payeCB))
-                            Text(Commande.euros(m.chiffres.payeES))
-                            Text(Commande.euros(m.chiffres.reste)).foregroundStyle(m.chiffres.reste > 0 ? Theme.orange : Theme.texteDiscret)
-                            Text(Commande.euros(m.chiffres.panierMoyen.rounded()))
+                            Text(VerrouChiffres.euros(m.chiffres.total)).foregroundStyle(Theme.accent)
+                            Text(VerrouChiffres.euros(m.chiffres.payeCB))
+                            Text(VerrouChiffres.euros(m.chiffres.payeES))
+                            Text(VerrouChiffres.euros(m.chiffres.reste)).foregroundStyle(m.chiffres.reste > 0 ? Theme.orange : Theme.texteDiscret)
+                            Text(VerrouChiffres.euros(m.chiffres.panierMoyen.rounded()))
                         }
                         .font(.system(size: 12)).monospacedDigit()
                     }
@@ -625,8 +630,9 @@ struct BoiteNoireView: View {
             VStack(alignment: .leading, spacing: 6) {
                 titreSection("Exporter")
                 Button { exporterCSV() } label: { Label("Ventes (tableur)", systemImage: "tablecells") }.buttonStyle(BoutonStyle())
+                    .disabled(verrou.cache).help(verrou.cache ? "Ouvre d'abord les chiffres (cadenas)" : "")
                 Button { exporterPDF() } label: { Label("Bilan du concours (PDF)", systemImage: "doc.richtext") }.buttonStyle(BoutonStyle())
-                    .disabled(concoursActuel == nil)
+                    .disabled(concoursActuel == nil || verrou.cache)
                 titreSection("Historique")
                 Button { Task { await boite.reprendreHistorique(etat) } } label: {
                     Label("Reprendre l'historique", systemImage: "clock.arrow.circlepath")
@@ -746,6 +752,7 @@ struct TuileNoire: View {
             Text(titre).font(.system(size: 11)).foregroundStyle(Theme.texteDiscret).lineLimit(1)
             Text(valeur).font(.system(size: 28, weight: .semibold)).monospacedDigit().foregroundStyle(couleur ?? (or ? Theme.accent : Theme.texte))
                 .lineLimit(1).minimumScaleFactor(0.6).monospacedDigit()
+                .blur(radius: valeur.contains("•") ? 5 : 0)
             if !detail.isEmpty {
                 Text(detail).font(.system(size: 11)).foregroundStyle(Theme.texteDiscret).lineLimit(1).minimumScaleFactor(0.8)
             }
@@ -796,6 +803,7 @@ struct Conseil: View {
 
 /// La frise de la journée : une ligne par piste (photos qui arrivent), les ventes de chaque remorque, les incidents.
 struct Frise: View {
+    @ObservedObject private var verrou = VerrouChiffres.partage
     var ventes: [VenteNoire]
     var evenements: [EvenementNoir]
     var instantanes: [InstantaneNoir]
@@ -826,7 +834,7 @@ struct Frise: View {
         }
         for r in Array(Set(ventes.map(\.remorque))).sorted() {
             l.append(Ligne(nom: "Ventes " + (r.isEmpty ? "?" : String(r.split(separator: " ").last ?? "")), segments: [],
-                           points: ventes.filter { $0.remorque == r && !$0.annulee }.map { ($0.date, Theme.accent, "\($0.client) · \(Commande.euros($0.montant))") }))
+                           points: ventes.filter { $0.remorque == r && !$0.annulee }.map { ($0.date, Theme.accent, "\($0.client) · \(VerrouChiffres.euros($0.montant))") }))
         }
         let alertes = evenements.filter { $0.genre == .alerte }
         if !alertes.isEmpty {

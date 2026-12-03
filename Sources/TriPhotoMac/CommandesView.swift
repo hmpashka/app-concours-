@@ -12,6 +12,7 @@ import UniformTypeIdentifiers
 struct CommandesView: View {
     @EnvironmentObject var etat: Etat
     @ObservedObject var archives: Archives
+    @ObservedObject private var verrou = VerrouChiffres.partage
     @State private var etape = 1
     @State private var recherche = ""
     @State private var trouves: [ClientTrouve] = []
@@ -428,7 +429,7 @@ struct CommandesView: View {
                     }
                 }
             }
-            Text("\(commandesAffichees.count) commandes · \(Commande.euros(commandesAffichees.reduce(0) { $0 + $1.prix }))")
+            Text("\(commandesAffichees.count) commandes · \(VerrouChiffres.euros(commandesAffichees.reduce(0) { $0 + $1.prix }))")
                 .font(.system(size: 11)).foregroundStyle(Theme.texteDiscret)
         }
         .padding(14)
