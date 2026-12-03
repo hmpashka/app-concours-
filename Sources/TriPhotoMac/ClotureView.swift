@@ -82,6 +82,10 @@ struct ClotureView: View {
                 }
             }
 
+            if genre == .finale {
+                CarteClotureHMPro(dejaEnvoyee: !fichiers.isEmpty)
+            }
+
             HStack {
                 if toutEstParti {
                     Text(texteFin).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.ok)
@@ -161,6 +165,8 @@ struct ClotureView: View {
         if let u = etat.creerFichierFin() { l.append(u) }
         if let u = etat.ecrireStatistiques() { l.append(u) }
         fichiers = l
+        // en dernier : HM Pro prépare les remerciements (part dès que le réseau le permet, jamais bloquant)
+        if genre == .finale { etat.cloturerHMPro() }
     }
 
     private func ligne(ok: Bool, attention: Bool = false, titre: String, detail: String) -> some View {

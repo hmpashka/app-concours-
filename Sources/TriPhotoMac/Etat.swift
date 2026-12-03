@@ -250,6 +250,8 @@ final class Etat: ObservableObject {
         Etat.courant = self
         suiviVente.demarrer()
         archives.remorqueParDefaut = { Etat.courant?.nomRemorque ?? "" }
+        archives.surCommande = { k, supprimee in SuiviHMPro.partage.commande(k, supprimee: supprimee) }
+        SuiviHMPro.partage.demarrer()
         demarrerBoiteNoire()
         liaisons.demarrer()
         StandsUniFi.partages.demarrer()        // l'UDM de la remorque où le Mac est branché

@@ -17,11 +17,12 @@ enum SectionReglages: String, CaseIterable, Identifiable {
     case apparence = "10. Apparence, son et notifications"
     case protection = "11. Licence et antivol"
     case iphone = "12. Notifications iPhone"
+    case hmPro = "13. HM Pro"
     case raccourcis = "Raccourcis clavier"
     case modeles = "Modèles de concours"
     var id: String { rawValue }
 
-    static let debut: [SectionReglages] = [.concours, .dossiers, .copies, .lightroom, .nas, .envois, .cloture, .memoire, .commandes, .apparence, .protection, .iphone]
+    static let debut: [SectionReglages] = [.concours, .dossiers, .copies, .lightroom, .nas, .envois, .cloture, .memoire, .commandes, .apparence, .protection, .iphone, .hmPro]
     static let preferences: [SectionReglages] = [.raccourcis, .modeles]
 }
 
@@ -147,6 +148,7 @@ struct ReglagesView: View {
                         CarteApparence().id(SectionReglages.apparence)
                         CarteLicence().id(SectionReglages.protection)
                         CarteNotificationsIphone().id(SectionReglages.iphone)
+                        CarteHMPro().id(SectionReglages.hmPro)
                     }
                     .padding(24)
                     .frame(maxWidth: 820, alignment: .leading)
@@ -173,6 +175,8 @@ struct ReglagesView: View {
                 ChampObjectif(boite: etat.boiteNoire, concours: etat.idConcours, nom: etat.reglages.nomConcours,
                               ventes: { etat.ventesNoires })
             }
+            // HM Pro (HUGO 03/12/2026) : le lien des photos du mail de remerciement = adresse des galeries + ce nom.
+            Ligne("Nom de la galerie en ligne") { ChampNomGalerie().id(etat.idConcours) }
             Divider().overlay(Theme.bordure)
             // Plusieurs concours le même jour (HUGO 02/12/2026) : un fichier par concours, XML FFE ou Excel.
             Group {

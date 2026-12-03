@@ -58,6 +58,8 @@ public struct ListingConcours: Codable, Sendable, Equatable, Identifiable {
     public var couples: [CoupleListing]
     public var tarif: TarifConcours
     public var majLe: Date
+    /// Nom de la galerie en ligne du concours (HM Pro le met au bout de l'adresse des galeries, pour le remerciement).
+    public var nomGalerie: String? = nil
 
     public init(id: String, nom: String, debut: String, fin: String, couples: [CoupleListing],
                 tarif: TarifConcours = .parDefaut, majLe: Date = Date()) {
