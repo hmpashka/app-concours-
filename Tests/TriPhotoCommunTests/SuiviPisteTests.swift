@@ -77,3 +77,34 @@ final class SuiviPisteTests: XCTestCase {
         XCTAssertEqual(t.recevoir(flux, comme: DepuisPiste.self).count, 1)
     }
 }
+
+// Retours du 29/11 : code tapé vite (« 7 35 ») et tableau « Toutes les épreuves » de l'accueil.
+final class SaisieEtTableauTests: XCTestCase {
+    func testSaisieRapide() {
+        XCTAssertEqual(CodePassage.lireSaisie("7 35")?.texte, "#07_35")
+        XCTAssertEqual(CodePassage.lireSaisie("#07_35")?.texte, "#07_35")
+        XCTAssertEqual(CodePassage.lireSaisie("12.103")?.texte, "#12_103")
+        XCTAssertNil(CodePassage.lireSaisie("Dupont"))
+    }
+
+    func testTableauEpreuves() {
+        let ep = Epreuve(numero: "07", nom: "Pro 3 GP", engages: [
+            Engage(dossard: "35", cavalier: "MOREAU Jules", cheval: "VOLTIGE"),
+            Engage(dossard: "61", cavalier: "DUPONT Léa", cheval: "KALINE"),
+            Engage(dossard: "12", cavalier: "PETIT Hugo", cheval: "NAVARRE"),
+        ])
+        let concours = Concours(numero: "1", nom: "Essai", format: .ffeCompet, epreuves: [ep])
+        let passages = [
+            Passage(source: "P1", carriere: "Piste 1", epreuve: "7", dossard: "61", depart: 1000, fin: 1090),
+            Passage(source: "P1", carriere: "Piste 1", epreuve: "7", dossard: "35", depart: 1100, fin: 1190),
+        ]
+        let l = TableauEpreuves.calculer(concours: concours, passages: passages, compteParCode: ["#07_35": 12, "#07_00": 3],
+                                         suivis: [], jour: "", maintenant: 2000)
+        XCTAssertEqual(l.count, 1)
+        XCTAssertEqual(l[0].couples.map(\.dossard), ["61", "35", "12"])      // ordre de passage, puis les autres
+        XCTAssertEqual(l[0].partis, 2)
+        XCTAssertEqual(l[0].photos, 15)
+        XCTAssertEqual(l[0].sansPhoto(maintenant: 2000).map(\.dossard), ["61"])
+        XCTAssertEqual(l[0].sansPhoto(maintenant: 1150).map(\.dossard), [])     // pas encore 2 min après son tour
+    }
+}

@@ -49,6 +49,16 @@ public struct CodePassage: Hashable, Codable, Sendable, CustomStringConvertible 
         return CodePassage(epreuve: e, dossard: d)
     }
 
+    /// Code tapé au clavier : comme `lire`, et aussi « 7 35 » ou « 7.35 » (épreuve puis dossard), pour aller vite.
+    public static func lireSaisie(_ texte: String) -> CodePassage? {
+        let t = texte.trimmingCharacters(in: .whitespaces)
+        if let c = lire(t) { return c }
+        let morceaux = t.replacingOccurrences(of: "#", with: "")
+            .split(whereSeparator: { $0 == " " || $0 == "." || $0 == "," || $0 == "/" })
+        guard morceaux.count == 2, morceaux.allSatisfy({ $0.allSatisfy { $0.isLetter || $0.isNumber } }) else { return nil }
+        return lire("\(morceaux[0])_\(morceaux[1])")
+    }
+
     /// Deux codes désignent-ils le même passage ?
     public static func meme(_ a: String?, _ b: String?) -> Bool {
         guard let ca = lire(a), let cb = lire(b) else { return false }
@@ -65,7 +75,7 @@ public struct CodePassage: Hashable, Codable, Sendable, CustomStringConvertible 
         return sansZeros.isEmpty ? "0" : String(sansZeros)
     }
 
-    static func deuxChiffres(_ s: String) -> String {
+    public static func deuxChiffres(_ s: String) -> String {
         if let n = Int(s) { return n < 10 ? "0\(n)" : String(n) }
         return s
     }

@@ -6,6 +6,8 @@ public enum FormatFFE: String, Codable, Sendable {
     case sif = "SIF"
     /// Export FFE Compet : nom à 9 chiffres, UTF-8, heure de début et piste de chaque épreuve.
     case ffeCompet = "FFE Compet"
+    /// Excel des engagés fait à la main par HUGO (quand il n'y a pas de XML).
+    case excel = "Excel"
 }
 
 /// Un couple engagé dans une épreuve. Seuls le dossard, le cavalier et le cheval sont gardés :
@@ -25,6 +27,35 @@ public struct Engage: Codable, Hashable, Sendable {
         self.horsClassement = horsClassement
         self.terrain = terrain
     }
+
+    /// Les mots-clés des photos de ce couple, dans cet ordre : « Prénom NOM » puis le nom du cheval
+    /// (Lightroom les montre « Prénom NOM, NOM DU CHEVAL »). Le cavalier est remis dans cet ordre quelle que soit
+    /// la source (FFE « Prénom NOM », chrono « NOM Prénom », tout en majuscules…) ; le prénom prend une majuscule
+    /// au début de chaque partie (« jean-marc » → « Jean-Marc »), le nom reste tel quel.
+    public var motsCles: [String] {
+        [Engage.prenomNom(cavalier), Engage.nettoyer(cheval)].filter { !$0.isEmpty }
+    }
+
+    public static func prenomNom(_ cavalier: String) -> String {
+        let propre = nettoyer(cavalier)
+        guard propre.contains(" ") else { return propre }
+        let (nom, prenom) = EngageTerrain.couper(propre)
+        return [majusculeInitiale(prenom), nom].filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    /// Espaces en trop retirés ; une virgule couperait le mot-clé en deux dans Lightroom : remplacée par un espace.
+    static func nettoyer(_ t: String) -> String {
+        t.replacingOccurrences(of: ",", with: " ").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    static func majusculeInitiale(_ t: String) -> String {
+        var r = "", debut = true
+        for c in t {
+            r += debut ? c.uppercased() : c.lowercased()
+            debut = c == " " || c == "-" || c == "'" || c == "’"
+        }
+        return r
+    }
 }
 
 public struct Epreuve: Codable, Hashable, Identifiable, Sendable {
@@ -40,8 +71,16 @@ public struct Epreuve: Codable, Hashable, Identifiable, Sendable {
     /// Nombre d'engagés annoncé par le fichier (FFE Compet), sinon nil.
     public var nombreAnnonce: Int?
     public var engages: [Engage]
+    /// Plusieurs concours le même jour : le numéro d'origine (celui du fichier FFE et de HM Timing) quand l'épreuve
+    /// a été renumérotée (+100 pour le 2e fichier, +200 pour le 3e…). nil : numéro d'origine gardé.
+    public var numeroFFE: String?
+    /// Plusieurs concours le même jour : le concours d'où vient l'épreuve (« Club », « Amateur »…). nil : un seul.
+    public var nomConcours: String?
 
     public var id: String { cle }
+
+    /// Le numéro que HM Timing et le fichier FFE donnent à cette épreuve.
+    public var numeroOrigine: String { numeroFFE ?? numero }
 
     /// Numéro ramené à la forme des codes : « 01 » → « 1 », « 5A » → « 5a ».
     public var cle: String { CodePassage.cle(numero) }

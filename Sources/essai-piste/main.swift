@@ -46,6 +46,20 @@ chercheur.browseResultsChangedHandler = { resultats, _ in
             print("COMMANDES (\(l.count))")
         case .theme(let t):
             print("THÈME \(t)")
+        case .stand(let st):
+            print("STAND · \(st.epreuves.count) épreuves · \(st.sansPhoto) sans photo · équipe \(st.equipe.map { "\($0.piste) \($0.nom) (\($0.etat))" }.joined(separator: ", ")) · alertes \(st.alertes.map(\.texte).joined(separator: " | "))")
+        case .serveurVente(let adresse, let jeton):
+            print("SERVEUR DE VENTE \(adresse.isEmpty ? "pas réglé" : adresse) · jeton \(jeton.isEmpty ? "absent" : "présent")")
+        case .packsAEncaisser(let liste):
+            print("PACKS À ENCAISSER \(liste.count) · " + liste.map { "\($0.client) \($0.prix) €" }.joined(separator: " | "))
+        case .paiementEnregistre(let id):
+            print("PAIEMENT ENREGISTRÉ \(id)")
+        case .attenteAdmin(let nombre):
+            print("PAIEMENTS PAS ENCORE NOTÉS DANS L'ADMIN : \(nombre)")
+        case .tableauComptoir(let t):
+            print("TABLEAU COMPTOIR · jour \(t.jour.packs) packs \(t.jour.total) € · concours \(t.toutConcours.total) € · \(t.epreuves.count) épreuves · \(t.alertes.count) alertes")
+        case .mac(let version, let app):
+            print("MAC · lien v\(version) · app \(app)" + (LienPiste.avertissement(iPhone: LienPiste.version, mac: version).map { " · ⚠︎ \($0)" } ?? ""))
         }
     }
     c.demarrer()
