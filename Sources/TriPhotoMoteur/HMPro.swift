@@ -214,7 +214,7 @@ public struct ClientHMPro: Sendable {
         while a.hasSuffix("/") { a.removeLast() }
         guard let u = URL(string: a) else { throw ErreurHMPro.pasRegle }
         base = u
-        jeton = j
+        self.jeton = j
         self.cle = k
     }
 
