@@ -1,5 +1,6 @@
 import Foundation
 import TriPhotoCommun
+import TriPhotoMoteur
 
 /// Les commandes de l'admin du stand sur l'iPad Comptoir (HUGO 03/12/2026) :
 /// - toutes les minutes, tant qu'une appli Comptoir est connectée, le Mac relit les commandes « Nouvelle » et
