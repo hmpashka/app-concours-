@@ -105,6 +105,8 @@ final class Etat: ObservableObject {
     var minuterieBoiteNoire: Timer?
     /// Liaisons OK / pas OK (HUGO 02/12/2026), écran « Liaisons » de la boîte noire.
     let liaisons = SuiviLiaisons()
+    /// Commandes de l'admin du stand sur l'iPad Comptoir (HUGO 03/12/2026).
+    let comptoirAdmin = ComptoirAdmin()
     @Published var montrerTerrain = false
     @Published var cloture: GenreCloture?
     /// Fenêtre « Commencer un nouveau concours » / « Rouvrir un concours rangé » (HUGO 26/11).
@@ -246,6 +248,11 @@ final class Etat: ObservableObject {
         serveur.enregistrerCommande = { [weak self] k in self?.archives.enregistrer(k) }   // garde l'état du serveur de vente
         serveur.serveurVente = { [weak self] in (self?.reglages.adresseServeurVente ?? "", self?.jetonServeurVente ?? "") }
         serveur.paiementComptoir = { [weak self] id, p in self.map { $0.paiementComptoir(id, p) } ?? false }
+        serveur.adminAEncaisser = { [weak self] in self?.comptoirAdmin.packs ?? [] }
+        serveur.attenteAdmin = { [weak self] in self?.comptoirAdmin.file.count ?? 0 }
+        serveur.paiementAdmin = { [weak self] numero, p, montant, note in
+            self?.comptoirAdmin.ajouter(numero: numero, paiement: p, montant: montant, note: note) ?? false
+        }
         serveur.suivreEnDirect = { m.suivreEnDirect($0) }
         Etat.courant = self
         suiviVente.demarrer()
@@ -254,6 +261,7 @@ final class Etat: ObservableObject {
         SuiviHMPro.partage.demarrer()
         demarrerBoiteNoire()
         liaisons.demarrer()
+        comptoirAdmin.demarrer(self)
         StandsUniFi.partages.demarrer()        // l'UDM de la remorque où le Mac est branché
         Notifieur.partage.surveiller(m) { [weak self] in self?.reglages.silenceBoitierMinutes ?? 5 }
         serveur.demarrer()

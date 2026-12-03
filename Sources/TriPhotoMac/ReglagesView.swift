@@ -486,6 +486,7 @@ struct ReglagesView: View {
                     .buttonStyle(BoutonStyle()).disabled(testAdminEnCours)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(etat.boiteNoire.etatAdmin).font(.system(size: 11)).foregroundStyle(Theme.texteDiscret)
+                        TexteComptoirAdmin(c: etat.comptoirAdmin)
                         if etat.boiteNoire.etatAdmin.contains("certificat") {
                             Button("Oublier le certificat") { ClientAdminStand.oublierCertificat(adresse: etat.reglages.adresseAdminStand) }
                                 .buttonStyle(BoutonPlat()).font(.system(size: 11))
@@ -1363,6 +1364,18 @@ struct ChampObjectif: View {
             let v = ventes()
             propose = boite.objectifPropose(concours: concours, nom: nom, ventes: v)
             proposeCA = boite.objectifCAPropose(concours: concours, nom: nom, ventes: v)
+        }
+    }
+}
+
+/// Commandes de l'admin sur l'iPad Comptoir : dernière lecture, paiements pas encore notés dans l'admin.
+struct TexteComptoirAdmin: View {
+    @ObservedObject var c: ComptoirAdmin
+    var body: some View {
+        if !c.etat.isEmpty { Text("iPad Comptoir : " + c.etat).font(.system(size: 11)).foregroundStyle(Theme.texteDiscret) }
+        ForEach(c.file, id: \.numero) { a in
+            Text("Commande \(a.numero) payée \(a.paiement == "1" ? "CB" : "ES") sur l'iPad, pas encore notée dans l'admin\(a.erreur.isEmpty ? "" : " : " + a.erreur)")
+                .font(.system(size: 11)).foregroundStyle(Theme.orange).fixedSize(horizontal: false, vertical: true)
         }
     }
 }

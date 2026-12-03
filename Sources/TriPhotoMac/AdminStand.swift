@@ -6,7 +6,8 @@ import TriPhotoCommun
 /// Connexion à l'admin ACTUEL du stand (serveur local Symfony / Sonata, https://190.160.40.5/admin), pour la boîte
 /// noire (HUGO 02/12/2026). Pas d'API : Groom Pix se connecte comme une personne avec le compte « groompix »
 /// (mot de passe tapé par HUGO, gardé dans le trousseau « admin-stand »), puis prend l'export JSON des commandes.
-/// LECTURE SEULE : rien n'est changé dans l'admin.
+/// Lecture pour la boîte noire. Une seule écriture (HUGO 03/12/2026) : marquer « Payée » (CB ou ES) une commande
+/// « Nouvelle » ou « En attente de paiement » encaissée sur l'iPad Comptoir (`encaisser`). Rien d'autre n'est changé.
 ///
 /// Le serveur a un certificat fait maison : il est accepté pour CETTE adresse seulement.
 final class ClientAdminStand: NSObject, URLSessionDelegate, @unchecked Sendable {
@@ -17,12 +18,13 @@ final class ClientAdminStand: NSObject, URLSessionDelegate, @unchecked Sendable 
     private var connecte = false
 
     enum Erreur: LocalizedError {
-        case injoignable(String), refuse, page(Int), certificat
+        case injoignable(String), refuse, page(Int), certificat, formulaire(String)
         var errorDescription: String? {
             switch self {
             case .injoignable(let t): return "admin injoignable (\(t)) : ce Mac est-il branché sur le réseau du stand ?"
             case .refuse: return "identifiant ou mot de passe refusé par l'admin"
             case .page(let c): return "réponse \(c) de l'admin"
+            case .formulaire(let t): return t
             case .certificat: return "le certificat de l'admin a changé : connexion refusée, mot de passe pas envoyé. Si le serveur du stand a été réinstallé : Réglages 9 › « Oublier le certificat »."
             }
         }
@@ -163,5 +165,69 @@ final class ClientAdminStand: NSObject, URLSessionDelegate, @unchecked Sendable 
         if !tout.isEmpty, s.values.allSatisfy({ $0.count == tout.count }) { s = [:] }
         if !tout.isEmpty, p.values.allSatisfy({ $0.count == tout.count }) { p = [:] }
         return (tout, s, p)
+    }
+
+    // MARK: - Comptoir (HUGO 03/12/2026)
+
+    /// Les commandes à encaisser : « Nouvelle » et « En attente de paiement » des `jours` derniers jours.
+    /// Vide si l'admin ignore le filtre (il renverrait alors toutes les commandes).
+    func aEncaisser(jours: Int = 7) async throws -> [LecteurAdminStand.CommandeAdmin] {
+        let nouvelles = try await export(filtre: ("status", "1"))
+        let attente = try await export(filtre: ("status", "3"))
+        let annulees = try await export(filtre: ("status", "4"))
+        if !nouvelles.isEmpty, nouvelles.count == attente.count, attente.count == annulees.count { return [] }
+        let depuis = Date().addingTimeInterval(-Double(jours) * 24 * 3600)
+        var vues = Set<String>()
+        return (nouvelles + attente).compactMap(LecteurAdminStand.commande).filter { c in
+            // statut lu dans la ligne s'il y est (et pas « payée »), date des derniers jours
+            if !c.statut.isEmpty, !["1", "3"].contains(LecteurAdminStand.codeStatut(c.statut)) { return false }
+            guard let d = c.date, d >= depuis, c.montant > 0 else { return false }
+            return vues.insert(c.numero).inserted
+        }
+        .sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
+    }
+
+    enum Ecriture: Equatable { case ecrite, dejaPayee }
+
+    /// Marque la commande « Payée » (CB ou ES) dans l'admin, comme si HUGO cliquait « Modifier » puis « Mettre à jour »,
+    /// et relit la page pour vérifier. Ne touche qu'au statut, au moyen de paiement et ajoute une ligne au commentaire.
+    func encaisser(numero: String, paiement: FormulaireAdmin.Paiement, note: String) async throws -> Ecriture {
+        if !connecte { try await connecter() }
+        let chemin = "admin/app/order-order/\(numero)/edit"
+        var (page, r) = try await obtenir(chemin)
+        if r.url?.path.hasSuffix("/login") == true {
+            connecte = false
+            try await connecter()
+            (page, r) = try await obtenir(chemin)
+        }
+        guard r.statusCode == 200 else { throw Erreur.page(r.statusCode) }
+        guard let f = FormulaireAdmin.lire(html: String(decoding: page, as: UTF8.self)) else {
+            throw Erreur.formulaire("page « Modifier » de la commande \(numero) pas reconnue (droit de modifier les commandes ?)")
+        }
+        switch f.verdict {
+        case .dejaPayee: return .dejaPayee
+        case .interdit(let t): throw Erreur.formulaire(t)
+        case .aEcrire: break
+        }
+        guard let cible = URL(string: f.action, relativeTo: base.appendingPathComponent(chemin)) else {
+            throw Erreur.formulaire("adresse d'envoi illisible")
+        }
+        var req = URLRequest(url: cible.absoluteURL)
+        req.httpMethod = "POST"
+        req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        req.httpBody = FormulaireAdmin.corps(f.payee(paiement, note: note))
+        do { _ = try await session.data(for: req) } catch {
+            if certificatChange { throw Erreur.certificat }
+            throw Erreur.injoignable(error.localizedDescription)
+        }
+        // vérification : on relit la commande
+        let (apres, r2) = try await obtenir(chemin)
+        guard r2.statusCode == 200, let f2 = FormulaireAdmin.lire(html: String(decoding: apres, as: UTF8.self)) else {
+            throw Erreur.formulaire("vérification impossible après l'envoi")
+        }
+        guard f2.valeur("status") == "2", f2.valeur("payment") == paiement.rawValue else {
+            throw Erreur.formulaire("l'admin n'a pas pris la modification (statut \(f2.valeur("status") ?? "?"))")
+        }
+        return .ecrite
     }
 }

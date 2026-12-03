@@ -10,7 +10,9 @@ public enum LienPiste {
     /// 1 : jusqu'au 29/11/2026 ; 2 : mode « Stand » (30/11/2026) et version du Mac envoyée à l'iPhone ;
     /// 3 : appli Comptoir (02/12/2026), qui demande au Mac l'adresse et le jeton du serveur de vente ;
     /// 4 : l'appli Comptoir encaisse les packs de Groom Pix par carte, sans serveur de vente (02/12/2026) ;
-    /// 5 : tableau de bord de l'appli Comptoir (02/12/2026).
+    /// 5 : tableau de bord de l'appli Comptoir (02/12/2026). Le 03/12/2026, l'appli Comptoir a reçu les commandes de
+    /// l'admin du stand (CB ou espèces) SANS changer de version : ces messages ne concernent pas l'app Piste, et une
+    /// version 6 aurait affiché « mets à jour » sur tous les iPhone des photographes.
     public static let version = 5
 
     /// Phrase à montrer quand le Mac et l'iPhone ne parlent pas la même version (nil : tout va bien).
@@ -48,6 +50,9 @@ public enum DepuisPiste: Codable, Sendable, Equatable {
     /// Appli Comptoir : le lecteur Zettle a accepté le paiement de ce pack (renvoyé tant que le Mac n'a pas répondu
     /// `paiementEnregistre`). `recu` : numéro du reçu Zettle ; `carte` : carte masquée.
     case paiementComptoir(id: String, montant: Double, reference: String, recu: String, carte: String)
+    /// Appli Comptoir : commande de l'admin payée EN ESPÈCES (aucun lien avec Zettle, HUGO 03/12/2026). Renvoyé tant
+    /// que le Mac n'a pas répondu `paiementEnregistre`.
+    case especesComptoir(id: String, montant: Double)
 }
 
 // MARK: - Mac → iPhone
@@ -78,6 +83,9 @@ public enum VersPiste: Codable, Sendable, Equatable {
     case paiementEnregistre(id: String)
     /// Pour l'appli Comptoir : son tableau de bord (chiffres du jour, stand en direct, tout le concours), dès qu'il change.
     case tableauComptoir(TableauComptoir)
+    /// Pour l'appli Comptoir : paiements de commandes de l'admin encaissés mais pas encore écrits dans l'admin
+    /// (le Mac réessaie tout seul). 0 : tout est noté.
+    case attenteAdmin(nombre: Int)
 }
 
 /// Un pack à encaisser au comptoir, tel que l'appli Comptoir l'affiche (projet à part : forme gardée par VersionLienTests).
@@ -91,8 +99,11 @@ public struct PackAEncaisser: Codable, Sendable, Equatable {
     public var par: String
     /// « 14:05 »
     public var heure: String
+    /// Vrai : commande de l'admin du stand (« admin-<numéro> »), payable en CB ou en espèces. nil : pack Groom Pix.
+    public var serveur: Bool?
 
-    public init(id: String, client: String, chevaux: String, prix: Double, par: String, heure: String) {
+    public init(id: String, client: String, chevaux: String, prix: Double, par: String, heure: String, serveur: Bool? = nil) {
+        self.serveur = serveur
         self.id = id
         self.client = client
         self.chevaux = chevaux
@@ -106,6 +117,17 @@ public struct PackAEncaisser: Codable, Sendable, Equatable {
         f.dateFormat = "HH:mm"
         self.init(id: k.id, client: k.client, chevaux: k.chevaux.joined(separator: ", "), prix: k.prix,
                   par: k.par, heure: f.string(from: k.creeeLe))
+    }
+
+    /// Préfixe des identifiants des commandes de l'admin.
+    public static let prefixeAdmin = "admin-"
+
+    public init(_ c: LecteurAdminStand.CommandeAdmin) {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        let jour = c.date.map { Calendar.current.isDateInToday($0) ? f.string(from: $0) : $0.formatted(.dateTime.day().month().hour().minute()) } ?? ""
+        self.init(id: Self.prefixeAdmin + c.numero, client: c.client.isEmpty ? c.mail : c.client,
+                  chevaux: "Commande n° \(c.numero)", prix: c.montant, par: "serveur", heure: jour, serveur: true)
     }
 }
 

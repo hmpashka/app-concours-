@@ -29,6 +29,7 @@ final class ServeurPiste: ObservableObject {
         var dernierServeurVente: [String]?
         var derniersPacks: [PackAEncaisser]?
         var dernierTableau: TableauComptoir?
+        var derniereAttenteAdmin: Int?
         /// Version du langage annoncée par l'iPhone (0 : pas encore dite).
         var version = 0
         /// Phrase à montrer si cet iPhone et ce Mac n'ont pas la même version (nil : tout va bien).
@@ -70,6 +71,14 @@ final class ServeurPiste: ObservableObject {
     /// Pour l'appli Comptoir : packs pas payés de TOUS les concours, pris ces 7 derniers jours
     /// (une commande peut être rangée sous un autre listing que le concours ouvert, HUGO 02/12/2026).
     var commandesAEncaisser: () -> [Commande] = { [] }
+    /// Commandes de l'admin du stand à encaisser (relues toutes les minutes quand l'appli Comptoir est là).
+    var adminAEncaisser: () -> [PackAEncaisser] = { [] }
+    /// Paiements de commandes de l'admin encaissés, pas encore écrits dans l'admin.
+    var attenteAdmin: () -> Int = { 0 }
+    /// Commande de l'admin payée sur l'iPad : mise dans la file d'écriture (vrai : gardée, on peut confirmer à l'iPad).
+    var paiementAdmin: ((_ numero: String, _ paiement: FormulaireAdmin.Paiement, _ montant: Double, _ note: String) -> Bool)?
+    /// Vrai si une appli Comptoir est connectée.
+    var comptoirConnecte: Bool { connectes.contains(where: \.comptoir) }
     /// Pour le tableau de bord de l'appli Comptoir : les ventes du concours en cours (packs + admin du stand).
     var ventesDuConcours: () -> [VenteNoire] = { [] }
     /// Objectif du concours en packs (0 : pas fixé), pour l'encart de l'iPad.
@@ -204,10 +213,28 @@ final class ServeurPiste: ObservableObject {
             connectes[i].appareil = appareil
             connectes[i].dernierServeurVente = nil
             connectes[i].derniersPacks = nil
+            connectes[i].derniereAttenteAdmin = nil
             connectes[i].dernierTableau = nil
             if nouveau { JournalTechnique.partage.noter("Comptoir", appareil) }
             connectes[i].canal.envoyer(.mac(version: LienPiste.version, app: VersionApp.texte))
             connectes[i].canal.envoyer(.theme(ChoixTheme.courant.code))
+            actualiser()
+        case .paiementComptoir(let id, let montant, let reference, let recu, let carte) where id.hasPrefix(PackAEncaisser.prefixeAdmin):
+            // commande de l'admin du stand payée par carte : écrite « Payée CB » dans l'admin (file d'attente du Mac)
+            let numero = String(id.dropFirst(PackAEncaisser.prefixeAdmin.count))
+            let note = "Payée CB sur l'iPad (Zettle) \(Commande.euros(montant)) · réf. \(reference)\(recu.isEmpty ? "" : " · reçu \(recu)")\(carte.isEmpty ? "" : " · \(carte)")"
+            if paiementAdmin?(numero, .cb, montant, note) == true { connectes[i].canal.envoyer(.paiementEnregistre(id: id)) }
+            actualiser()
+        case .especesComptoir(let id, let montant):
+            if id.hasPrefix(PackAEncaisser.prefixeAdmin) {
+                let numero = String(id.dropFirst(PackAEncaisser.prefixeAdmin.count))
+                let note = "Payée en espèces sur l'iPad \(Commande.euros(montant))"
+                if paiementAdmin?(numero, .especes, montant, note) == true { connectes[i].canal.envoyer(.paiementEnregistre(id: id)) }
+            } else {
+                // pack Groom Pix payé en espèces (l'iPad ne le propose pas aujourd'hui) : noté au journal, confirmé
+                JournalTechnique.partage.noter("Comptoir", "Espèces \(Commande.euros(montant)) pour le pack \(id) : à noter à la main")
+                connectes[i].canal.envoyer(.paiementEnregistre(id: id))
+            }
             actualiser()
         case .paiementComptoir(let id, let montant, let reference, let recu, let carte):
             let c = connectes[i]
@@ -329,7 +356,7 @@ final class ServeurPiste: ObservableObject {
     private var numeroEnvoye = -1
     private var envoyeLe = Date.distantPast
 
-    private func actualiser(minuterie: Bool = false) {
+    func actualiser(minuterie: Bool = false) {
         let r = resume()
         if minuterie {
             // rien de neuf depuis le dernier envoi : au plus un tour toutes les 30 s (heures « il y a x min », pause)
@@ -343,6 +370,8 @@ final class ServeurPiste: ObservableObject {
         let accueil = fabriquerAccueil(r, reg)
         let commandes = connectes.isEmpty ? [] : commandesDuConcours()
         let aEncaisser = connectes.contains(where: \.comptoir) ? commandesAEncaisser() : []
+        let admin = connectes.contains(where: \.comptoir) ? adminAEncaisser() : []
+        let attente = connectes.contains(where: \.comptoir) ? attenteAdmin() : 0
         let comptoir = connectes.contains(where: \.comptoir)
         let stand = connectes.contains(where: \.stand) || comptoir ? fabriquerStand(r, reg) : nil
         let tableau = comptoir ? TableauComptoir.fabriquer(ventes: ventesDuConcours(), stand: stand, objectif: objectifDuConcours()) : nil
@@ -358,9 +387,14 @@ final class ServeurPiste: ObservableObject {
                 }
                 // packs du concours pas encore payés, les plus récents d'abord
                 let packs = aEncaisser.filter { !$0.payee }.sorted { $0.creeeLe > $1.creeeLe }.prefix(200).map(PackAEncaisser.init)
+                    + admin
                 if c.derniersPacks != Array(packs) {
                     c.canal.envoyer(.packsAEncaisser(liste: Array(packs)))
                     connectes[i].derniersPacks = Array(packs)
+                }
+                if c.derniereAttenteAdmin != attente {
+                    c.canal.envoyer(.attenteAdmin(nombre: attente))
+                    connectes[i].derniereAttenteAdmin = attente
                 }
                 if let tableau, c.dernierTableau != tableau {
                     c.canal.envoyer(.tableauComptoir(tableau))
