@@ -67,15 +67,27 @@ extension Etat {
     }
 
     /// Dossier du concours dans la galerie (HUGO 30/11/2026) : « AUTOCODE_NOM », le mot AUTOCODE tel quel, le nom =
-    /// celui des réglages, sinon celui du concours (majuscules, sans accent). « AUTOCODE_LAMOTTE INDOOR ».
+    /// celui des réglages, sinon celui du concours (majuscules, sans accent, espaces en tirets). « AUTOCODE_LAMOTTE-INDOOR ».
     var dossierConcoursGalerie: String {
         Etat.nomDossierGalerie(nom: reglages.nomDossierGalerie.isEmpty ? nomConcoursFichier : reglages.nomDossierGalerie)
     }
 
     static let prefixeGalerie = "AUTOCODE_"
 
+    /// Tirets gardés, espaces et signes changés en « - » (HUGO 03/12) : « 26 12 06 Galopin Brazey » ou
+    /// « 26-12-06-GALOPINBRAZEY » → « AUTOCODE_26-12-06-GALOPIN-BRAZEY » / « AUTOCODE_26-12-06-GALOPINBRAZEY ».
     static func nomDossierGalerie(nom: String) -> String {
-        prefixeGalerie + (FichierEngages.nomFichier(concours: nom, dernierJour: nil) as NSString).deletingPathExtension
+        var sortie = ""
+        for u in FichierEngages.nettoyer(nom).uppercased().unicodeScalars {
+            if u.isASCII && (CharacterSet.alphanumerics.contains(u) || u == "_" || u == "-") {
+                sortie.unicodeScalars.append(u)
+            } else if !sortie.isEmpty && !sortie.hasSuffix("-") {
+                sortie.append("-")
+            }
+        }
+        while sortie.contains("--") { sortie = sortie.replacingOccurrences(of: "--", with: "-") }
+        let propre = sortie.trimmingCharacters(in: CharacterSet(charactersIn: "-_"))
+        return prefixeGalerie + (propre.isEmpty ? "CONCOURS" : propre)
     }
 
     /// Un fichier d'état par dossier de concours : le dossier change (nom modifié) → tout repart dans le nouveau
