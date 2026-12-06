@@ -371,7 +371,7 @@ extension Moteur {
         let enAttente = j.fiches(etat: .tampon)
         var derniere: [String: Date] = [:]
         for f in enAttente { derniere[f.boitier] = max(derniere[f.boitier] ?? .distantPast, f.recue) }
-        let decision = forcerTampon && !enAttente.isEmpty ? RegleTampon.Decision.envoyer(raison: "clôture")
+        let decision = forcerTampon && !enAttente.isEmpty ? RegleTampon.Decision.envoyer(raison: "vidé à la main")
             : RegleTampon.decider(enAttente: enAttente.count, tailleLot: c.tailleLot,
                                            derniereParBoitier: derniere, premiereEnAttente: enAttente.map(\.recue).min(),
                                            maintenant: maintenant, silenceMinutes: c.silenceMinutes,

@@ -154,6 +154,21 @@ struct Bandeau: View {
                 .help(enPause ? "Tout repart : serveur, Lightroom, galerie en ligne."
                               : "Plus rien ne part (serveur, Lightroom, galerie en ligne). Les photos attendent dans la réception.")
                 .repere("bandeau.pause")
+                // Vider le dossier tampon tout de suite vers Lightroom (HUGO 06/12/2026), sans attendre le lot.
+                if moteur.resume.dansTampon > 0 {
+                    Button {
+                        moteur.viderTampon()
+                    } label: {
+                        Label("Vers Lightroom (\(moteur.resume.dansTampon))", systemImage: "arrow.right.to.line")
+                            .labelStyle(BandeauLabel(icone: compact))
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.texte)
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .background(Theme.bordure, in: RoundedRectangle(cornerRadius: 5))
+                    }
+                    .buttonStyle(BoutonPlat())
+                    .help("Envoie tout de suite dans Lightroom les \(moteur.resume.dansTampon) photos du dossier tampon, sans attendre que le lot soit plein.")
+                }
             }
             Menu {
                 Button(GenreCloture.journee.rawValue + "…") { etat.cloture = .journee }
