@@ -10,14 +10,14 @@ struct MessagesView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            if etat.panneauGauche {
-                conversations.frame(width: 260).background(Theme.panneau)
+            if etat.voirGauche {
+                conversations.frame(width: 260).background(Theme.panneau).repere("messages.conversations")
                 Divider().overlay(Theme.bordure)
             }
-            fil.frame(maxWidth: .infinity, maxHeight: .infinity)
-            if etat.panneauDroit {
+            fil.frame(maxWidth: .infinity, maxHeight: .infinity).repere("messages.fil")
+            if etat.voirDroit {
                 Divider().overlay(Theme.bordure)
-                iphones.frame(width: 280).background(Theme.panneau)
+                iphones.frame(width: 280).background(Theme.panneau).repere("messages.iphones")
             }
         }
         .onAppear { serveur.lu(conv) }
@@ -58,7 +58,7 @@ struct MessagesView: View {
             .background(conv == c ? Theme.selection : Color.clear, in: RoundedRectangle(cornerRadius: 6))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(BoutonPlat())
     }
 
     // MARK: - Fil
@@ -117,7 +117,9 @@ struct MessagesView: View {
     }
 
     private func envoyer() {
-        serveur.envoyerDuStand(texte, pour: conv)
+        let t = texte.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }               // Entrée tapée deux fois : jamais de message vide
+        serveur.envoyerDuStand(t, pour: conv)
         texte = ""
     }
 
@@ -136,10 +138,13 @@ struct MessagesView: View {
             }
             ForEach(serveur.connectes) { c in
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(c.nom.isEmpty ? "iPhone (pas encore choisi)" : c.nom).font(.system(size: 13, weight: .semibold))
-                    Text([c.piste.isEmpty ? "piste pas choisie" : c.piste, c.appareil,
+                    Text(c.comptoir ? "Comptoir (encaissement Zettle)" : c.nom.isEmpty ? "iPhone (pas encore choisi)" : c.nom).font(.system(size: 13, weight: .semibold))
+                    Text([c.comptoir ? "" : c.piste.isEmpty ? "piste pas choisie" : c.piste, c.appareil,
                           "depuis \(c.depuis.formatted(date: .omitted, time: .shortened))"].filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(.system(size: 11)).foregroundStyle(Theme.texteDiscret)
+                    if let a = c.avertissement {
+                        Text("⚠︎ " + a).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.erreur)
+                    }
                 }
                 .padding(8)
                 .frame(maxWidth: .infinity, alignment: .leading)

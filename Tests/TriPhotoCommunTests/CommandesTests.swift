@@ -66,4 +66,43 @@ final class CommandesTests: XCTestCase {
         XCTAssertTrue(l.couples[1].terrain)
         XCTAssertEqual(l.titre, "Essai · 20-21/11/2026")
     }
+
+    // MARK: - Serveur de vente du stand (paiements Zettle, 02/12/2026)
+
+    private func commande() -> Commande {
+        Commande(id: "K1", concours: "B", nomConcours: "Lamotte", nom: "DURAND", prenom: "Loïc",
+                 lignes: [.init(epreuve: "17", nomEpreuve: "GP", dossard: "12", cheval: "LOREL", remise: nil)], prix: 120)
+    }
+
+    func testCommandeSansEtatDuServeurSeRelit() throws {
+        // une commande écrite avant le serveur de vente (sans « vente ») se relit telle quelle
+        var d = try JSONSerialization.jsonObject(with: JSONEncoder().encode(commande())) as! [String: Any]
+        d.removeValue(forKey: "vente")
+        let k = try JSONDecoder().decode(Commande.self, from: JSONSerialization.data(withJSONObject: d))
+        XCTAssertNil(k.vente)
+        XCTAssertFalse(k.payee)
+        XCTAssertEqual(k.texteVente, "Pas encore au serveur")
+    }
+
+    func testEtatDuServeurLePlusRecentGarde() {
+        let t = Date(timeIntervalSince1970: 1_800_000_000)
+        var ancienne = commande()
+        ancienne.vente = Commande.EtatVente(numero: "1047", libelle: "Nouvelle", paye: false, envoyeeLe: t, luLe: t)
+        var lue = commande()
+        lue.vente = Commande.EtatVente(numero: "1047", libelle: "Pack payée à faire", paye: true, moyen: "Carte bancaire",
+                          payeLe: t, envoyeeLe: t, luLe: t.addingTimeInterval(30))
+        // une copie ouverte à l'écran (plus ancienne) n'efface pas le paiement lu depuis
+        var copie = ancienne
+        copie.garderVente(de: lue)
+        XCTAssertTrue(copie.payee)
+        XCTAssertTrue(copie.texteVente.hasPrefix("Payé · Carte bancaire"))
+        // et l'état lu ne recule pas devant une copie plus ancienne
+        var recent = lue
+        recent.garderVente(de: ancienne)
+        XCTAssertTrue(recent.payee)
+        // une copie sans état (iPhone d'avant) garde celui du Mac
+        var vide = commande()
+        vide.garderVente(de: ancienne)
+        XCTAssertEqual(vide.texteVente, "À encaisser · n° 1047")
+    }
 }

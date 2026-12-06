@@ -14,7 +14,11 @@ public struct CategorieMemoire: Identifiable, Hashable, Sendable {
     public var nom: String
     public var genre: Genre
     public var exemples: Int
-    public var prete: Bool { exemples >= Memoire.minimumExemples }
+    /// Parmi les exemples, les verticaux (appris à part des horizontaux, HUGO 30/11/2026).
+    public var verticales = 0
+    public var horizontales: Int { exemples - verticales }
+    /// Prête dans un sens au moins.
+    public var prete: Bool { cle == "sol" ? exemples >= Memoire.minimumExemples : (horizontales >= Memoire.minimumExemples || verticales >= Memoire.minimumExemples) }
 }
 
 /// Un exemple : une petite vignette (360 px) dans le dossier de sa catégorie.
@@ -34,7 +38,8 @@ public struct ExempleMemoire: Identifiable, Hashable, Sendable {
 public final class Memoire: @unchecked Sendable {
     public static let minimumExemples = 20
     public static let base: [(String, String, CategorieMemoire.Genre)] = [
-        ("bonne", "Bonne", .scene), ("floue", "Floue", .scene), ("sol", "Sol", .scene), ("code", "Photo de code", .scene),
+        ("bonne", "Bonne", .scene), ("floue", "Floue", .scene), ("sol", "Sol", .scene), ("ratee", "Ratée", .scene),
+        ("code", "Photo de code", .scene),
         ("chute", "Chute", .enPlus), ("meilleure", "Meilleures", .enPlus), ("reseaux", "Réseaux sociaux", .enPlus),
     ]
     public static let cote = 360
@@ -48,6 +53,8 @@ public final class Memoire: @unchecked Sendable {
     public let dossier: URL
     private let verrou = NSLock()
     private var _version = 0
+    private var _reglages: [String: ReglageCategorie] = [:]
+    private var reglagesLus = Date.distantPast
 
     public init(dossier: URL) {
         self.dossier = dossier
@@ -56,6 +63,8 @@ public final class Memoire: @unchecked Sendable {
     /// Change à chaque ajout ou retrait fait sur ce Mac (les ajouts des autres stands sont vus à la relecture).
     public var version: Int { verrou.lock(); defer { verrou.unlock() }; return _version }
     private func changee() { verrou.lock(); _version += 1; verrou.unlock() }
+    fileprivate func changeeReglage() { changee() }
+    fileprivate let verrouReglages = NSLock()
 
     public func creer() {
         let fm = FileManager.default
@@ -85,13 +94,31 @@ public final class Memoire: @unchecked Sendable {
             .map(\.lastPathComponent)
         let autres = dossiers.filter { d in !Memoire.base.contains { $0.0 == d } }.sorted()
         return (Memoire.base.map(\.0) + autres).map { cle in
-            CategorieMemoire(cle: cle, nom: Memoire.nom(de: cle), genre: Memoire.genre(de: cle), exemples: compter(cle))
+            let n = compter(cle)
+            return CategorieMemoire(cle: cle, nom: Memoire.nom(de: cle), genre: Memoire.genre(de: cle), exemples: n.tout, verticales: n.verticales)
         }
     }
 
-    private func compter(_ cle: String) -> Int {
-        let l = (try? FileManager.default.contentsOfDirectory(atPath: dossier.appendingPathComponent(cle).path)) ?? []
-        return l.filter { Memoire.estVignette($0) }.count
+    /// Sens déjà lus (chemin → vertical) : l'en-tête de chaque vignette n'est lu qu'une fois.
+    private static var sens: [String: Bool] = [:]
+    private static let verrouSens = NSLock()
+
+    private func compter(_ cle: String) -> (tout: Int, verticales: Int) {
+        let d = dossier.appendingPathComponent(cle)
+        let l = ((try? FileManager.default.contentsOfDirectory(atPath: d.path)) ?? []).filter { Memoire.estVignette($0) }
+        var v = 0
+        for nom in l {
+            let chemin = d.appendingPathComponent(nom).path
+            Memoire.verrouSens.lock()
+            var vert = Memoire.sens[chemin]
+            Memoire.verrouSens.unlock()
+            if vert == nil, let lu = Reconnaissance.vertical(URL(fileURLWithPath: chemin)) {
+                vert = lu
+                Memoire.verrouSens.lock(); Memoire.sens[chemin] = lu; Memoire.verrouSens.unlock()
+            }
+            if vert == true { v += 1 }
+        }
+        return (l.count, v)
     }
 
     static func estVignette(_ nom: String) -> Bool {
@@ -152,6 +179,59 @@ public final class Memoire: @unchecked Sendable {
         try fm.moveItem(at: tmp, to: cible)
         changee()
         return cible
+    }
+
+    /// Remet en vraies vignettes les exemples trop gros (des photos entières copiées dans le dossier à la main :
+    /// 4 à 7 Mo au lieu de 25 Ko, lentes à télécharger sur chaque Mac). Chaque grosse photo est remplacée par sa
+    /// vignette de 360 px, sous le même nom ; la photo entière part à la Corbeille (on peut l'y reprendre).
+    /// Celles encore dans iCloud sont demandées et seront allégées la fois suivante.
+    public func alleger(limite: Int = 300_000) -> (allegees: Int, enAttente: Int) {
+        let fm = FileManager.default
+        var allegees = 0, enAttente = 0
+        let dossiers = ((try? fm.contentsOfDirectory(at: dossier, includingPropertiesForKeys: [.isDirectoryKey],
+                                                     options: [.skipsHiddenFiles])) ?? [])
+            .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+        for d in dossiers {
+            let fichiers = (try? fm.contentsOfDirectory(at: d, includingPropertiesForKeys: [.fileSizeKey], options: [])) ?? []
+            for u in fichiers {
+                let nom = u.lastPathComponent
+                if nom.hasPrefix(".") && nom.lowercased().hasSuffix(".jpg.icloud") {
+                    // encore dans le nuage : on ne sait pas sa taille avant de l'avoir
+                    continue
+                }
+                guard nom.lowercased().hasSuffix(".jpg"),
+                      let taille = try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize, taille > limite else { continue }
+                guard let im = Memoire.image(u, cote: Memoire.cote) else { enAttente += 1; continue }
+                let tmp = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".jpg")
+                guard let dest = CGImageDestinationCreateWithURL(tmp as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else { continue }
+                CGImageDestinationAddImage(dest, im, [kCGImageDestinationLossyCompressionQuality: 0.7] as CFDictionary)
+                guard CGImageDestinationFinalize(dest) else { continue }
+                do {
+                    try fm.trashItem(at: u, resultingItemURL: nil)
+                    try fm.moveItem(at: tmp, to: u)
+                    allegees += 1
+                } catch {
+                    try? fm.removeItem(at: tmp)
+                }
+            }
+        }
+        if allegees > 0 { changee() }
+        return (allegees, enAttente)
+    }
+
+    /// Nombre d'exemples trop gros (déjà sur ce Mac) : pour proposer « Alléger ».
+    public func tropGros(limite: Int = 300_000) -> Int {
+        let fm = FileManager.default
+        var n = 0
+        let dossiers = ((try? fm.contentsOfDirectory(at: dossier, includingPropertiesForKeys: [.isDirectoryKey],
+                                                     options: [.skipsHiddenFiles])) ?? [])
+        for d in dossiers {
+            for u in (try? fm.contentsOfDirectory(at: d, includingPropertiesForKeys: [.fileSizeKey], options: [])) ?? []
+            where u.lastPathComponent.lowercased().hasSuffix(".jpg") && !u.lastPathComponent.hasPrefix(".") {
+                if let t = try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize, t > limite { n += 1 }
+            }
+        }
+        return n
     }
 
     /// Retire un exemple : il part à la corbeille (renvoie où, pour pouvoir l'y reprendre).
@@ -228,14 +308,101 @@ public struct Reconnu: Sendable, Equatable {
     }
 }
 
+/// Ce que fait une catégorie sur le concours (HUGO 28/11), partagé entre les stands avec la mémoire.
+/// - `supprimer` : une photo rangée dans cette catégorie quitte le concours (serveur, galerie, original à la Corbeille),
+///   sa vignette reste dans la mémoire pour apprendre. Sinon elle reste dans le concours.
+/// - `detection` : les exemples servent à reconnaître les photos (sinon ils sont gardés sans servir).
+/// - `jauge` : au-dessus de ce pourcentage de confiance, l'action se fait toute seule ; 0 = coupé (jamais tout seul).
+/// - `validees` / `fausses` : détections confirmées ou refusées par HUGO, pour choisir la jauge.
+public struct ReglageCategorie: Codable, Sendable, Equatable {
+    public var supprimer: Bool
+    public var detection: Bool
+    public var jauge: Int
+    public var validees: Int
+    public var fausses: Int
+
+    public init(supprimer: Bool = false, detection: Bool = true, jauge: Int = 0, validees: Int = 0, fausses: Int = 0) {
+        self.supprimer = supprimer; self.detection = detection; self.jauge = jauge
+        self.validees = validees; self.fausses = fausses
+    }
+
+    /// Floue, Sol et Ratée quittent le concours ; Ratée ne sert pas aux détections au départ.
+    public static func parDefaut(_ cle: String) -> ReglageCategorie {
+        switch cle {
+        case "floue", "sol": return ReglageCategorie(supprimer: true)
+        case "ratee": return ReglageCategorie(supprimer: true, detection: false)
+        default: return ReglageCategorie()
+        }
+    }
+
+    /// Part des détections justes, nil tant qu'il n'y en a aucune.
+    public var justes: Int? {
+        let t = validees + fausses
+        return t == 0 ? nil : Int((Double(validees) * 100 / Double(t)).rounded())
+    }
+}
+
+extension Memoire {
+    /// Fichier caché à la racine de la mémoire : jamais pris pour une catégorie (pas un dossier).
+    var fichierReglages: URL { dossier.appendingPathComponent(".reglages-categories.json") }
+
+    private func lireReglages() -> [String: ReglageCategorie] {
+        // relu toutes les 30 s au plus (un autre stand a pu le changer par iCloud)
+        if Date().timeIntervalSince(reglagesLus) < 30 { return _reglages }
+        reglagesLus = Date()
+        if let d = try? Data(contentsOf: fichierReglages),
+           let r = try? JSONDecoder().decode([String: ReglageCategorie].self, from: d) {
+            _reglages = r
+        }
+        return _reglages
+    }
+
+    /// Le réglage d'une catégorie (celui par défaut tant que HUGO ne l'a pas changé).
+    public func reglage(_ cle: String) -> ReglageCategorie {
+        verrouReglages.lock(); defer { verrouReglages.unlock() }
+        return lireReglages()[cle] ?? ReglageCategorie.parDefaut(cle)
+    }
+
+    public func changerReglage(_ cle: String, _ changer: (inout ReglageCategorie) -> Void) {
+        verrouReglages.lock()
+        reglagesLus = .distantPast
+        var tout = lireReglages()
+        var r = tout[cle] ?? ReglageCategorie.parDefaut(cle)
+        changer(&r)
+        tout[cle] = r
+        _reglages = tout
+        reglagesLus = Date()
+        if let d = try? JSONEncoder().encode(tout) { try? d.write(to: fichierReglages, options: .atomic) }
+        verrouReglages.unlock()
+        changeeReglage()
+    }
+
+    /// HUGO a confirmé (ou refusé) une détection de cette catégorie : compté pour la jauge.
+    public func compterDecision(_ cle: String, juste: Bool, annuler: Bool = false) {
+        guard !cle.isEmpty else { return }
+        changerReglage(cle) { r in
+            let pas = annuler ? -1 : 1
+            if juste { r.validees = max(0, r.validees + pas) } else { r.fausses = max(0, r.fausses + pas) }
+        }
+    }
+}
+
 /// Reconnaissance par ressemblance : chaque photo est résumée par une « empreinte » (Vision, Apple), comparée à
 /// celles des exemples de la mémoire. Les 7 exemples les plus proches votent. Rien n'est appris en dehors des
 /// exemples : retirer un exemple suffit à corriger. Empreintes des exemples gardées sur ce Mac (pas dans iCloud).
+/// Verticales et horizontales apprennent CHACUNE DE LEUR CÔTÉ (HUGO 30/11/2026 : « trop d'erreurs hier ») : une photo
+/// verticale n'est comparée qu'aux exemples verticaux, et une catégorie n'est prête dans un sens qu'avec 20 exemples
+/// dans ce sens. Seule exception : le SOL (appareil pointé vers le bas, le sens enregistré par le boîtier ne veut
+/// rien dire) apprend avec les deux sens réunis, pour que la photo d'avant, verticale ou non, soit bien signalée.
 final class Reconnaissance {
+    /// Catégories qui ignorent le sens de la photo.
+    static let sansSens: Set<String> = ["sol"]
+
     private let memoire: Memoire
     private let cache: URL
-    private var exemples: [(cle: String, v: [Float])] = []
-    private var comptes: [String: Int] = [:]
+    private var exemples: [(cle: String, v: [Float], vertical: Bool)] = []
+    /// Nombre d'exemples par catégorie, pour les horizontales (false) et les verticales (true).
+    private var comptes: [Bool: [String: Int]] = [false: [:], true: [:]]
     private var signature = ""
     private var derniereLecture = Date.distantPast
     private var versionLue = -1
@@ -246,10 +413,32 @@ final class Reconnaissance {
     }
 
     /// Au moins une catégorie « scène » face à une autre, ou une catégorie « en plus », a ses 20 exemples.
-    var prete: Bool {
-        let scenes = comptes.filter { Memoire.genre(de: $0.key) == .scene && $0.value >= Memoire.minimumExemples }
-        let plus = comptes.filter { Memoire.genre(de: $0.key) == .enPlus && $0.value >= Memoire.minimumExemples }
-        return scenes.count >= 2 || (!plus.isEmpty && (comptes["bonne"] ?? 0) >= Memoire.minimumExemples)
+    /// (dans un sens au moins : horizontal ou vertical).
+    var prete: Bool { prete(vertical: false) || prete(vertical: true) }
+
+    func prete(vertical: Bool) -> Bool {
+        let c = comptes[vertical] ?? [:]
+        let scenes = c.filter { Memoire.genre(de: $0.key) == .scene && $0.value >= Memoire.minimumExemples }
+        let plus = c.filter { Memoire.genre(de: $0.key) == .enPlus && $0.value >= Memoire.minimumExemples }
+        return scenes.count >= 2 || (!plus.isEmpty && (c["bonne"] ?? 0) >= Memoire.minimumExemples)
+    }
+
+    /// Cette catégorie a ses 20 exemples dans ce sens, face à au moins une autre catégorie de scène.
+    func pretePour(_ cle: String, vertical: Bool) -> Bool {
+        (comptes[vertical]?[cle] ?? 0) >= Memoire.minimumExemples && prete(vertical: vertical)
+    }
+
+    /// Une image plus haute que large (rotation de l'appareil déjà appliquée).
+    static func vertical(_ im: CGImage) -> Bool { im.height > im.width }
+
+    /// Sens d'un fichier en lisant seulement son en-tête (taille + rotation EXIF), sans décoder l'image.
+    static func vertical(_ url: URL) -> Bool? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let p = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+              let w = (p[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+              let h = (p[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue else { return nil }
+        let o = (p[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
+        return (5...8).contains(o) ? w > h : h > w        // 5 à 8 : l'image est tournée d'un quart de tour
     }
 
     /// Relit la mémoire (toutes les 2 minutes, ou tout de suite après un changement fait sur ce Mac).
@@ -259,14 +448,23 @@ final class Reconnaissance {
         guard forcer || memoire.version != versionLue || Date().timeIntervalSince(derniereLecture) > 120 else { return false }
         derniereLecture = Date()
         versionLue = memoire.version
-        var l: [(cle: String, v: [Float])] = []
-        var c: [String: Int] = [:]
+        var l: [(cle: String, v: [Float], vertical: Bool)] = []
+        var c: [Bool: [String: Int]] = [false: [:], true: [:]]
         var sig: [String] = []
-        for cat in memoire.categories() {
+        for cat in memoire.categories() where memoire.reglage(cat.cle).detection {
             let ex = memoire.exemples(cat.cle).filter { !$0.dansLeNuage }
-            c[cat.cle] = ex.count
+            c[false]![cat.cle] = 0
+            c[true]![cat.cle] = 0
             for e in ex {
-                if let v = empreinteExemple(e) { l.append((cat.cle, v)) }
+                guard let v = empreinteExemple(e) else { continue }
+                let vert = Reconnaissance.vertical(e.url) ?? false
+                l.append((cat.cle, v, vert))
+                if Reconnaissance.sansSens.contains(cat.cle) {
+                    c[false]![cat.cle, default: 0] += 1
+                    c[true]![cat.cle, default: 0] += 1
+                } else {
+                    c[vert]![cat.cle, default: 0] += 1
+                }
             }
             sig.append("\(cat.cle):\(ex.count):\(ex.first?.nom ?? "")")
         }
@@ -317,13 +515,14 @@ final class Reconnaissance {
         return q.max() ?? -1
     }
 
-    func reconnaitre(_ v: [Float]) -> Reconnu {
+    /// `vertical` : sens de la photo regardée ; elle n'est comparée qu'aux exemples du même sens.
+    func reconnaitre(_ v: [Float], vertical: Bool) -> Reconnu {
         var r = Reconnu()
         guard !exemples.isEmpty else { return r }
-        // distances à tous les exemples (vectoriel, très rapide même pour des milliers d'exemples)
+        // distances aux exemples du même sens (vectoriel, très rapide même pour des milliers d'exemples)
         var d: [(cle: String, d: Float)] = []
         d.reserveCapacity(exemples.count)
-        for e in exemples where e.v.count == v.count {
+        for e in exemples where (e.vertical == vertical || Reconnaissance.sansSens.contains(e.cle)) && e.v.count == v.count {
             var x: Float = 0
             vDSP_distancesq(v, 1, e.v, 1, &x, vDSP_Length(v.count))
             d.append((e.cle, x.squareRoot()))
@@ -335,7 +534,7 @@ final class Reconnaissance {
             let t = p.values.reduce(0, +)
             return t > 0 ? p.mapValues { $0 / t } : [:]
         }
-        let pretes = Set(comptes.filter { $0.value >= Memoire.minimumExemples }.map(\.key))
+        let pretes = Set((comptes[vertical] ?? [:]).filter { $0.value >= Memoire.minimumExemples }.map(\.key))
         // scène : une seule, parmi les catégories de scène qui ont leurs 20 exemples
         let scenes = pretes.filter { Memoire.genre(de: $0) == .scene }
         if scenes.count >= 2, let m = vote(scenes).max(by: { $0.value < $1.value }), m.value >= 0.6 {
@@ -363,7 +562,7 @@ extension Memoire {
         for u in photos {
             let t0 = Date()
             var res = Reconnu()
-            if let im = Memoire.image(u, cote: 384), let v = Reconnaissance.empreinte(im) { res = r.reconnaitre(v) }
+            if let im = Memoire.image(u, cote: 384), let v = Reconnaissance.empreinte(im) { res = r.reconnaitre(v, vertical: Reconnaissance.vertical(im)) }
             let visage = Memoire.image(u, cote: 1024).map(Reconnaissance.qualiteVisage) ?? -1
             l.append((u, res, visage, Date().timeIntervalSince(t0)))
         }
@@ -422,5 +621,61 @@ extension Memoire {
         try? fm.removeItem(at: dossier.appendingPathComponent(".DS_Store"))
         if restes == 0, ((try? fm.contentsOfDirectory(atPath: dossier.path)) ?? ["?"]).isEmpty { try? fm.removeItem(at: dossier) }
         return (deplaces, restes)
+    }
+}
+
+
+/// Photos de code reconnues par la Mémoire (HUGO 06/12/2026), comme les photos du sol : plus d'analyse « ciel ou
+/// plafond vide » (elle se trompait dans les manèges). Tant que la catégorie « code » n'a pas ses 20 exemples,
+/// aucune photo n'est mise de côté comme photo de code. Utilisable par plusieurs photos à la fois : la mémoire est
+/// relue en arrière-plan (toutes les 2 minutes au plus), jamais pendant le tri d'une photo.
+final class DetecteurCode {
+    private let memoire: Memoire
+    private let cache: URL
+    private let verrou = NSLock()
+    private var courante: Reconnaissance?
+    private var relueLe = Date.distantPast
+    private var enLecture = false
+    private static let fileLecture = DispatchQueue(label: "tri-photo.detecteur-code", qos: .utility)
+
+    init(memoire: Memoire, cache: URL) {
+        self.memoire = memoire
+        self.cache = cache
+    }
+
+    private func relireSiBesoin() {
+        verrou.lock()
+        let faut = !enLecture && (courante == nil || Date().timeIntervalSince(relueLe) > 120
+                                  || memoire.version != versionLue)
+        if faut { enLecture = true }
+        verrou.unlock()
+        guard faut else { return }
+        DetecteurCode.fileLecture.async { [weak self] in
+            guard let self else { return }
+            let r = Reconnaissance(memoire: self.memoire, cache: self.cache)
+            r.actualiser(forcer: true)
+            self.verrou.lock()
+            self.courante = r
+            self.relueLe = Date()
+            self.versionLue = self.memoire.version
+            self.enLecture = false
+            self.verrou.unlock()
+        }
+    }
+    private var versionLue = -1
+
+    /// nil : la mémoire n'est pas encore prête pour les photos de code (rien n'est décidé).
+    func reconnaitre(_ im: CGImage) -> (code: Bool, confiance: Int)? {
+        relireSiBesoin()
+        let vertical = Reconnaissance.vertical(im)
+        verrou.lock()
+        let r = courante
+        let prete = r?.pretePour("code", vertical: vertical) ?? false
+        verrou.unlock()
+        guard prete, let r, let v = Reconnaissance.empreinte(im) else { return nil }
+        verrou.lock()
+        let res = r.reconnaitre(v, vertical: vertical)
+        verrou.unlock()
+        return (res.scene == "code", res.confiance)
     }
 }

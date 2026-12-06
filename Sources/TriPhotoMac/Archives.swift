@@ -14,6 +14,10 @@ final class Archives: ObservableObject {
     @Published var message = ""
     private(set) var dossier: URL
     private var derniereLecture = Date.distantPast
+    /// Remorque où ce Mac est branché : notée dans chaque commande neuve (boîte noire).
+    var remorqueParDefaut: () -> String = { "" }
+    /// Commande créée, modifiée (faux) ou supprimée (vrai) sur ce Mac ou par un iPhone : remontée à HM Pro.
+    var surCommande: (Commande, Bool) -> Void = { _, _ in }
 
     nonisolated static var dossierParDefaut: URL {
         FileManager.default.homeDirectoryForCurrentUser
@@ -86,7 +90,10 @@ final class Archives: ObservableObject {
     /// Garde (ou met à jour) le listing d'un concours. Son tarif, s'il existait, est gardé.
     func garder(_ l: ListingConcours) {
         var n = l
-        if let ancien = listing(l.id) { n.tarif = ancien.tarif }
+        if let ancien = listing(l.id) {
+            n.tarif = ancien.tarif
+            if n.nomGalerie == nil { n.nomGalerie = ancien.nomGalerie }
+        }
         n.majLe = Date()
         do {
             try ecrire(n, vers: dossierListings.appendingPathComponent(Archives.nomFichier(n.id)))
@@ -99,6 +106,15 @@ final class Archives: ObservableObject {
     func changerTarif(_ id: String, _ t: TarifConcours) {
         guard var l = listing(id), l.tarif != t else { return }
         l.tarif = t
+        l.majLe = Date()
+        try? ecrire(l, vers: dossierListings.appendingPathComponent(Archives.nomFichier(l.id)))
+        relire()
+    }
+
+    /// Nom de la galerie en ligne du concours (HM Pro, remerciements).
+    func changerNomGalerie(_ id: String, _ nom: String) {
+        guard var l = listing(id), (l.nomGalerie ?? "") != nom else { return }
+        l.nomGalerie = nom
         l.majLe = Date()
         try? ecrire(l, vers: dossierListings.appendingPathComponent(Archives.nomFichier(l.id)))
         relire()
@@ -124,14 +140,26 @@ final class Archives: ObservableObject {
             .appendingPathComponent(k.id + ".json")
     }
 
-    func enregistrer(_ k: Commande) {
+    /// `toucher` faux : seul l'état du serveur de vente a changé (la commande n'est pas renvoyée au serveur).
+    /// Faux si la commande n'a pas pu être écrite (`message` dit pourquoi).
+    @discardableResult
+    func enregistrer(_ k: Commande, toucher: Bool = true) -> Bool {
         var n = k
-        n.majLe = Date()
+        if toucher { n.majLe = Date() }
+        // commande neuve (prise depuis moins de 12 h) : on note la remorque, une fois pour toutes
+        if (n.remorque ?? "").isEmpty, Date().timeIntervalSince(n.creeeLe) < 12 * 3600 {
+            let r = remorqueParDefaut()
+            if !r.isEmpty { n.remorque = r }
+        }
+        n.garderVente(de: commandes.first { $0.id == n.id })
         do {
             try ecrire(n, vers: fichier(n))
             if let i = commandes.firstIndex(where: { $0.id == n.id }) { commandes[i] = n } else { commandes.insert(n, at: 0) }
+            if toucher { surCommande(n, false) }
+            return true
         } catch {
             message = "Commande de \(k.client) : \(error.localizedDescription)"
+            return false
         }
     }
 
@@ -139,6 +167,7 @@ final class Archives: ObservableObject {
     func supprimer(_ k: Commande) {
         try? FileManager.default.trashItem(at: fichier(k), resultingItemURL: nil)
         commandes.removeAll { $0.id == k.id }
+        surCommande(k, true)
     }
 
     func commandes(concours: String) -> [Commande] { commandes.filter { $0.concours == concours } }
