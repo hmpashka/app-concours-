@@ -343,11 +343,13 @@ public final class GalerieEnLigne: @unchecked Sendable {
         do {
             let t = Transfert(config: config)
             // 1. Suppressions (rapides, un seul lot).
+            // Une suppression qui échoue ne bloque plus les envois (06/12/2026) : elle sera refaite au tour suivant.
             if !supprimer.isEmpty {
                 let lot = Array(supprimer.prefix(200))
-                try t.supprimer(lot)
-                for n in lot { envoyees[n] = nil }
-                sauver()
+                if (try? t.supprimer(lot)) != nil {
+                    for n in lot { envoyees[n] = nil }
+                    sauver()
+                }
             }
             // 2. Envois, par lots de 20 sur une seule connexion.
             var lot: [(PhotoEnLigne, URL)] = []
@@ -394,10 +396,13 @@ public final class GalerieEnLigne: @unchecked Sendable {
             }
         } catch {
             echecs += 1
-            reessayerApres = Date().addingTimeInterval(min(600, 30 * Double(echecs)))
+            // Le dossier a pu être aspiré par la galerie en plein lot : on réessaie tout de suite (le dossier est
+            // recréé à chaque envoi), deux fois, avant d'espacer les essais.
+            let attente = echecs <= 2 ? 3 : min(600, 30 * Double(echecs))
+            reessayerApres = Date().addingTimeInterval(attente)
             verrou.lock()
             _etat.ok = false
-            _etat.message = (config.versDossier ? "Dossier de la galerie : " : "Galerie en ligne : ") + "\(error.localizedDescription) Nouvel essai dans \(Int(min(600, 30 * Double(echecs)) / 60) + 1) min."
+            _etat.message = (config.versDossier ? "Dossier de la galerie : " : "Galerie en ligne : ") + "\(error.localizedDescription) Nouvel essai dans \(attente < 60 ? "quelques secondes" : "\(Int(attente / 60) + 1) min")."
             verrou.unlock()
         }
     }
@@ -479,8 +484,11 @@ struct Transfert {
             try sftp(noms.map { "-rm \(guillemets(cheminSFTP($0)))" })
         } else {
             // « * » devant : un fichier déjà absent n'arrête pas les autres.
+            // On liste la RACINE du compte, pas le dossier du concours (HUGO 06/12/2026) : la galerie en ligne
+            // « aspire » les photos et supprime le dossier ; lister un dossier disparu faisait échouer tout le
+            // tour, et plus rien ne partait (le dossier n'était donc jamais recréé).
             var l = noms.map { "quote = \(guillemets("*DELE " + cheminFTP($0)))" }
-            l += ["url = \(guillemets(urlFTP(fichier: nil)))", "list-only", "output = \"/dev/null\""]
+            l += ["url = \(guillemets(urlRacine))", "list-only", "output = \"/dev/null\""]
             try curl(l)
         }
     }
@@ -562,6 +570,10 @@ struct Transfert {
         if !chemin.isEmpty { u += chemin + "/" }
         if let f = fichier { u += encoder(f) }
         return u
+    }
+
+    private var urlRacine: String {
+        "\(config.protocole == .ftpsImplicite ? "ftps" : "ftp")://\(config.hote):\(config.portReel)/"
     }
 
     /// Chemin pour les commandes FTP brutes (DELE), envoyées avant d'entrer dans le dossier.
