@@ -522,6 +522,9 @@ final class ServeurPiste: ObservableObject {
         for s in r.boitiersSynchro {
             if s.piste == piste { boitiers.insert(s.boitier) } else if !s.piste.isEmpty { boitiers.remove(s.boitier) }
         }
+        for (b, p) in r.pistesManuelles {          // piste choisie à la main : elle l'emporte (06/12)
+            if p == piste { boitiers.insert(b) } else { boitiers.remove(b) }
+        }
         if let source, let s = r.suivis[source] {
             d.carriere = s.carriere
             d.epreuve = s.epreuve
@@ -559,6 +562,9 @@ final class ServeurPiste: ObservableObject {
         var b = Set(r.boitierPiste.filter { source != nil && $0.value == source }.map(\.key))
         for s in r.boitiersSynchro {
             if s.piste == piste { b.insert(s.boitier) } else if !s.piste.isEmpty { b.remove(s.boitier) }
+        }
+        for (x, p) in r.pistesManuelles {
+            if p == piste { b.insert(x) } else { b.remove(x) }
         }
         return b
     }

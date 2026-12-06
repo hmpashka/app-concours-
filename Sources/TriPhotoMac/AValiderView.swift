@@ -483,6 +483,18 @@ struct Liste00View: View {
                 })
                 Button("Fermer") { fermer() }.buttonStyle(BoutonStyle()).keyboardShortcut(.cancelAction)
             }
+            if !groupes.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack {
+                        Text("Choisir tout un code :").font(.system(size: 12)).foregroundStyle(Theme.texteDiscret)
+                        ForEach(groupes) { g in
+                            Button("\(g.code) (\(g.photos.count))") { selection = Set(g.photos) }
+                                .buttonStyle(BoutonStyle())
+                        }
+                        Text("· ⌘A : toutes les photos du même code").font(.system(size: 11)).foregroundStyle(Theme.texteTresDiscret)
+                    }
+                }
+            }
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 8)], spacing: 8) {
                     ForEach(moteur.resume.sans00, id: \.id) { f in
@@ -578,6 +590,39 @@ struct Liste00View: View {
                         choisie: { Int64($0).map { selection.contains($0) } ?? false },
                         basculer: { if let id = Int64($0) { if selection.contains(id) { selection.remove(id) } else { selection.insert(id) } } })
         }
-        .toutChoisir { selection = Set(moteur.resume.sans00.map(\.id)) }
+        .toutChoisir(champVide: true) { choisirGroupe() }
+    }
+
+    /// Code d'un groupe de photos : « #04_00 », ou « sans code ».
+    private static func groupe(_ f: FichePhoto) -> String { f.codeRetenu.isEmpty ? "sans code" : f.codeRetenu }
+
+    /// Les groupes de la liste, dans l'ordre d'arrivée, avec leur nombre de photos.
+    private struct Groupe: Identifiable {
+        var code: String
+        var photos: [Int64]
+        var id: String { code }
+    }
+
+    private var groupes: [Groupe] {
+        var ordre: [String] = []
+        var d: [String: [Int64]] = [:]
+        for f in moteur.resume.sans00 {
+            let g = Self.groupe(f)
+            if d[g] == nil { ordre.append(g) }
+            d[g, default: []].append(f.id)
+        }
+        return ordre.map { Groupe(code: $0, photos: d[$0] ?? []) }
+    }
+
+    /// ⌘A (HUGO 06/12/2026) : toutes les photos du même code que celles déjà choisies (ex. toutes les #04_00) ;
+    /// rien de choisi, ou le groupe déjà entier : toutes les photos de la liste.
+    private func choisirGroupe() {
+        let codes = Set(moteur.resume.sans00.filter { selection.contains($0.id) }.map(Self.groupe))
+        let groupe = Set(moteur.resume.sans00.filter { codes.contains(Self.groupe($0)) }.map(\.id))
+        if codes.isEmpty || groupe == selection {
+            selection = Set(moteur.resume.sans00.map(\.id))
+        } else {
+            selection = groupe
+        }
     }
 }

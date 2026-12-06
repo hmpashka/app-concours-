@@ -533,6 +533,7 @@ final class Etat: ObservableObject {
             let chrono: ConfigChrono? = liens.isEmpty ? nil
                 : ConfigChrono(liens: liens, apresArrivee: Double(r.finDeTourSecondes), latence: Double(r.latenceSecondes),
                                attenteMaxMinutes: Double(r.attenteChronoMinutes))
+            moteur.reglerCorrection(r.corrigerAvecChrono)
             try moteur.demarrer(ConfigMoteur(reception: reception, importLightroom: importLR, tampon: tampon,
                                              serveur: serveur, cote: r.coteServeur, qualite: r.qualiteServeur,
                                              cube: cube, concours: concours, tailleLot: r.tailleLot,

@@ -393,7 +393,7 @@ extension Moteur {
                 else { f.retirer(Moteur.garde00) }
                 j.mettreAJour(f)
             }
-            self.cache00 = j.fiches00(depuis: self.debutJournee).filter { !$0.a(Moteur.garde00) }
+            self.cache00 = j.fiches00(depuis: self.debutJournee).filter { !$0.a(Moteur.garde00) && !Moteur.divers($0.codeRetenu) }
             self.publier(journal: j, maintenant: Date(), forcer: true)
         }
     }

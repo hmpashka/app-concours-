@@ -41,6 +41,21 @@ public struct BoitierSynchro: Codable, Identifiable, Sendable, Equatable {
     }
 }
 
+/// Piste choisie à la main pour un boîtier (HUGO 06/12/2026) : la correction des codes d'après le chrono ne
+/// regarde alors QUE les passages de cette piste (avant, deux pistes en même temps se mélangeaient).
+public struct PisteBoitier: Codable, Sendable, Equatable {
+    public var boitier: String
+    /// Piste des réglages (« Piste 1 »).
+    public var piste: String
+    /// Piste du chrono correspondante (« Piste 1 », « HM Timing remorque · Piste 1 »), vide si pas encore connue.
+    public var source: String
+    public init(boitier: String, piste: String, source: String) {
+        self.boitier = boitier
+        self.piste = piste
+        self.source = source
+    }
+}
+
 /// Ce que HUGO a choisi dans la fenêtre de synchro pour le prochain boîtier photographié.
 public struct DemandeSynchro: Sendable, Equatable {
     public var nom: String

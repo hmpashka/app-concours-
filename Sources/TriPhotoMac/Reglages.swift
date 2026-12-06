@@ -95,6 +95,7 @@ struct ReglagesConcours: Codable, Equatable {
     var latenceSecondes = 5            // tolérée au changement de couple
     var attenteChronoMinutes = 3       // au-delà, la photo part avec son code, marquée « sans vérification »
     var attente00Minutes = 2           // une photo en _00 attend une photo de code ou le chrono
+    var corrigerAvecChrono = true      // faux : « info seule », le chrono ne corrige aucun code (HUGO 06/12/2026)
     var rushAutoPhotos = 40            // rush : au-delà, tout part avec le code du photographe (0 : jamais tout seul)
     var photosEnMemeTemps = 0          // photos traitées en même temps au plus (0 : automatique selon le Mac)
     var fichierPassagesEntrainement = ""   // mode entraînement : passages d'un ancien concours (JSON)
@@ -221,6 +222,7 @@ struct ReglagesConcours: Codable, Equatable {
         latenceSecondes = lire(.latenceSecondes, latenceSecondes)
         attenteChronoMinutes = lire(.attenteChronoMinutes, attenteChronoMinutes)
         attente00Minutes = lire(.attente00Minutes, attente00Minutes)
+        corrigerAvecChrono = lire(.corrigerAvecChrono, corrigerAvecChrono)
         rushAutoPhotos = lire(.rushAutoPhotos, rushAutoPhotos)
         photosEnMemeTemps = lire(.photosEnMemeTemps, photosEnMemeTemps)
         fichierPassagesEntrainement = lire(.fichierPassagesEntrainement, fichierPassagesEntrainement)

@@ -435,6 +435,7 @@ struct RevueView: View {
     private var pisteParBoitier: [String: String] {
         var d = moteur.resume.boitierPiste
         for b in moteur.resume.boitiers { if let s = b.synchro, !s.piste.isEmpty { d[b.nom] = s.piste } }
+        for (b, p) in moteur.resume.pistesManuelles { d[b] = p }
         return d
     }
 

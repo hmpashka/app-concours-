@@ -71,6 +71,7 @@ extension Moteur {
         es.dernier = dernierSynchro
         r.synchro = es
         r.boitiersSynchro = boitiersSynchro.values.sorted { $0.le > $1.le }
+        r.pistesManuelles = pistesManuelles.mapValues(\.piste)
         r.ecartChrono = chrono?.ecart ?? 0
         r.galerie = galerie?.etat
         r.galerieEnLigne = enLigne?.etat
@@ -174,7 +175,8 @@ extension Moteur {
         }
         if maintenant.timeIntervalSince(dernierCalcul) >= 10 {
             dernierCalcul = maintenant
-            cache00 = j.fiches00(depuis: debutJournee).filter { !$0.a(Moteur.garde00) }
+            // « 80 » = divers (ligne 80 du fichier d'attribution) : jamais à attribuer (HUGO 06/12/2026)
+            cache00 = j.fiches00(depuis: debutJournee).filter { !$0.a(Moteur.garde00) && !Moteur.divers($0.codeRetenu) }
             let derniere = j.dernieres(30).compactMap { CodePassage.lire($0.codeRetenu) }.first { $0.special == nil }
             if let e = derniere?.epreuve { cacheCourbe = (e, j.photosParCode(epreuve: e, depuis: debutJournee).map { CodeCompte(code: $0.code, photos: $0.photos) }) }
         }
@@ -183,7 +185,7 @@ extension Moteur {
         r.photosParCode = cacheCourbe.1
         // alerte : beaucoup de _00 sur un boîtier (30 dernières photos)
         var parBoitier: [String: (Int, Int)] = [:]
-        for f in j.dernieres(150) where f.etat == .envoyee || f.etat == .tampon {
+        for f in j.dernieres(150) where (f.etat == .envoyee || f.etat == .tampon) && !Moteur.divers(f.codeRetenu) {
             let k = CodePassage.lire(f.codeRetenu)
             let v = parBoitier[f.boitier] ?? (0, 0)
             if v.0 < 30 { parBoitier[f.boitier] = (v.0 + 1, v.1 + ((k == nil || k?.special == .inconnu) ? 1 : 0)) }
@@ -274,6 +276,12 @@ extension Moteur {
         }
     }
 
+    /// Code de l'épreuve 80 (divers ; 180, 280… quand plusieurs concours sont réunis) : ignoré dans les _00.
+    public static func divers(_ code: String) -> Bool {
+        guard let c = CodePassage.lire(code), let n = Int(c.epreuve) else { return false }
+        return n % 100 == 80
+    }
+
     /// « DERB1340-35.JPG » → « DERB », « IMG_8812.JPG » → « IMG_ ».
     public static func prefixe(_ nom: String) -> String {
         String(nom.prefix { !$0.isNumber }).uppercased()
@@ -339,7 +347,7 @@ extension Moteur {
 
     func enregistrerSynchro(_ s: BoitierSynchro, nouveau: Bool = true) {
         boitiersSynchro[s.boitier] = s
-        if !s.source.isEmpty { pisteDuBoitier[s.boitier] = s.source }
+        if !s.source.isEmpty, pistesManuelles[s.boitier] == nil { pisteDuBoitier[s.boitier] = s.source }
         if nouveau {
             dernierSynchro = s
             // le nom est propre à chaque boîtier : le suivant devra en recevoir un autre (piste et photographe restent)
@@ -363,8 +371,68 @@ extension Moteur {
         dec.dateDecodingStrategy = .secondsSince1970
         guard let l = try? dec.decode([BoitierSynchro].self, from: d) else { return }
         boitiersSynchro = Dictionary(l.map { ($0.boitier, $0) }, uniquingKeysWith: { a, _ in a })
-        for s in l where !s.source.isEmpty { pisteDuBoitier[s.boitier] = s.source }
+        for s in l where !s.source.isEmpty && pistesManuelles[s.boitier] == nil { pisteDuBoitier[s.boitier] = s.source }
         chrono?.regler(ecarts: boitiersSynchro.mapValues(\.ecart))
+    }
+
+    /// Correction des codes d'après le chrono : oui, ou « info seule » (rien n'est corrigé, l'iPhone garde ses infos).
+    public func reglerCorrection(_ actif: Bool) { file.async { [weak self] in self?.corrigerCodes = actif } }
+
+    // MARK: - Piste de chaque boîtier (HUGO 06/12/2026)
+
+    /// Donne une piste à un boîtier (nil : retour au choix automatique). La correction des codes d'après le chrono
+    /// ne regarde plus que les passages de cette piste.
+    public func attribuerPiste(boitier: String, piste: String?, source: String) {
+        file.async { [weak self] in
+            guard let self else { return }
+            if let piste, !piste.isEmpty {
+                self.pistesManuelles[boitier] = PisteBoitier(boitier: boitier, piste: piste, source: source)
+            } else {
+                self.pistesManuelles[boitier] = nil
+            }
+            self.pisteDuBoitier[boitier] = self.pisteFixe(boitier)
+            self.sauverPistes()
+        }
+    }
+
+    /// Piste du chrono imposée pour ce boîtier : choisie à la main, sinon donnée par sa photo du QR. nil : aucune.
+    /// Appelé sur la file du moteur.
+    func pisteFixe(_ boitier: String) -> String? {
+        if let m = pistesManuelles[boitier] {
+            return m.source.isEmpty ? retrouverSource(m.piste) : m.source
+        }
+        if let s = boitiersSynchro[boitier], !s.source.isEmpty { return s.source }
+        if let s = boitiersSynchro[boitier], !s.piste.isEmpty { return retrouverSource(s.piste) }
+        return nil
+    }
+
+    /// Piste du chrono qui porte ce nom (« Piste 2 » → « Piste 2 » ou « HM Timing · Piste 2 »), quand le Mac ne la
+    /// connaissait pas encore au moment du choix. Rend le nom tel quel si le chrono ne l'a pas encore vue.
+    func retrouverSource(_ piste: String) -> String {
+        let sources = Set((chrono?.passages ?? []).map(\.source))
+        if sources.contains(piste) { return piste }
+        if let s = sources.first(where: { ConfigLienChrono.brut($0).caseInsensitiveCompare(piste) == .orderedSame }) { return s }
+        let chiffres = piste.filter(\.isNumber)
+        if !chiffres.isEmpty {
+            let l = sources.filter { ConfigLienChrono.brut($0).filter(\.isNumber) == chiffres }
+            if l.count == 1, let s = l.first { return s }
+        }
+        return piste
+    }
+
+    func sauverPistes() {
+        guard let f = fichierPistes else { return }
+        let e = JSONEncoder()
+        e.outputFormatting = [.prettyPrinted, .sortedKeys]
+        if let d = try? e.encode(Array(pistesManuelles.values)) { try? d.write(to: f, options: .atomic) }
+    }
+
+    func chargerPistes() {
+        pistesManuelles = [:]
+        guard let f = fichierPistes, let d = try? Data(contentsOf: f),
+              let l = try? JSONDecoder().decode([PisteBoitier].self, from: d) else { return }
+        pistesManuelles = Dictionary(l.map { ($0.boitier, $0) }, uniquingKeysWith: { a, _ in a })
+        for b in pistesManuelles.keys { pisteDuBoitier[b] = pisteFixe(b) }
     }
 
     /// Galerie du stand : rafraîchir tout de suite (bouton).

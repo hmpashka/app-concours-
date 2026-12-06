@@ -3,13 +3,19 @@ import AppKit
 
 /// ⌘A = tout choisir (HUGO 30/11/2026), partout où l'on choisit des photos. Si l'on est en train d'écrire dans un
 /// champ, ⌘A garde son sens habituel : tout le texte du champ est sélectionné.
+/// `champVide` (HUGO 06/12/2026, fenêtre _00) : quand le champ de saisie est vide, ⌘A choisit quand même les photos.
 struct ToutChoisir: ViewModifier {
     let action: () -> Void
+    var champVide = false
 
     func body(content: Content) -> some View {
         content.background(
             Button("") {
-                if let t = NSApp.keyWindow?.firstResponder as? NSTextView, t.isEditable { t.selectAll(nil) } else { action() }
+                if let t = NSApp.keyWindow?.firstResponder as? NSTextView, t.isEditable, !(champVide && t.string.isEmpty) {
+                    t.selectAll(nil)
+                } else {
+                    action()
+                }
             }
             .keyboardShortcut("a", modifiers: .command)
             .opacity(0)
@@ -19,7 +25,9 @@ struct ToutChoisir: ViewModifier {
 }
 
 extension View {
-    func toutChoisir(_ action: @escaping () -> Void) -> some View { modifier(ToutChoisir(action: action)) }
+    func toutChoisir(champVide: Bool = false, _ action: @escaping () -> Void) -> some View {
+        modifier(ToutChoisir(action: action, champVide: champVide))
+    }
 }
 
 /// Échap = sortir de la photo en grand (HUGO 30/11/2026), à coup sûr : la touche est prise directement au clavier,

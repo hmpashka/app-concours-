@@ -120,16 +120,22 @@ extension Moteur {
                 let attendu = Date().timeIntervalSince(fiche.recue)
                 let sans = codePhotographe == nil || codePhotographe?.special == .inconnu
                 var garderEnReception = false
-                if let ch = file.sync(execute: { chrono }), let prise = fiche.prise {
+                // « info seule » : le chrono ne corrige rien, la photo fait comme s'il n'y avait pas de chrono
+                if let ch = file.sync(execute: { corrigerCodes ? chrono : nil }), let prise = fiche.prise {
                     let b0 = fiche.boitier
-                    let piste = file.sync { pisteDuBoitier[b0] }
+                    // Piste du boîtier (HUGO 06/12/2026) : choisie à la main ou par la photo du QR, elle est IMPOSÉE et
+                    // seuls les passages de cette piste comptent ; sinon, celle apprise sur ses photos au bon code
+                    // sert seulement à départager deux pistes.
+                    let (fixe, apprise) = file.sync { (pisteFixe(b0), pisteDuBoitier[b0]) }
+                    let piste = fixe ?? apprise
+                    let passages = fixe.map { f in ch.passages.filter { $0.source == f } } ?? ch.passages
                     // plusieurs chronos : seul l'état du chrono de cette piste compte (un chrono qui tombe ne bloque pas les autres)
                     if ch.okPour(piste: piste) == true {
-                        let d = Attribution.decider(code: codePhotographe, t: ch.heureChrono(prise, boitier: b0), passages: ch.passages,
+                        let d = Attribution.decider(code: codePhotographe, t: ch.heureChrono(prise, boitier: b0), passages: passages,
                                                     apres: ch.config.apresArrivee, latence: ch.config.latence, piste: piste)
                         switch d {
                         case .conforme:
-                            if case .trouve(let places) = Attribution.placer(t: ch.heureChrono(prise, boitier: b0), passages: ch.passages,
+                            if fixe == nil, case .trouve(let places) = Attribution.placer(t: ch.heureChrono(prise, boitier: b0), passages: passages,
                                                                               apres: ch.config.apresArrivee),
                                let p = places.first(where: { $0.passage.code == codePhotographe }) {
                                 let b = fiche.boitier

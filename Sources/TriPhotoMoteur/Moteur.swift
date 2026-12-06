@@ -152,6 +152,8 @@ public struct ResumeMoteur {
     // Photo de synchro (QR) et galerie du stand
     public var synchro = EtatSynchro()
     public var boitiersSynchro: [BoitierSynchro] = []
+    /// Piste choisie à la main pour chaque boîtier (boîtier → piste des réglages).
+    public var pistesManuelles: [String: String] = [:]
     /// Heure du chrono − heure du Mac (pour l'heure affichée dans le QR).
     public var ecartChrono: Double = 0
     public var galerie: EtatGalerie?
@@ -276,6 +278,10 @@ public final class Moteur: ObservableObject {
     var synchroJusqua = Date.distantPast
     var dernierSynchro: BoitierSynchro?
     var boitiersSynchro: [String: BoitierSynchro] = [:]
+    var pistesManuelles: [String: PisteBoitier] = [:]   // boîtier → piste choisie à la main (06/12)
+    /// Faux : « info seule » (HUGO 06/12/2026), le chrono renseigne l'accueil et les iPhone mais ne corrige plus
+    /// aucun code ; les photos partent avec le code du photographe.
+    var corrigerCodes = true
     var galerie: GalerieStand?
     /// Boîte d'envoi du NAS (30/11/2026) : les copies .cube passent par le disque du Mac, le NAS ne bloque plus le tri.
     var boite: BoiteEnvoi?
@@ -305,6 +311,7 @@ public final class Moteur: ObservableObject {
     var dernierRemises = Date.distantPast
     var remisesFaites: [String: [String]] = [:]       // dossier de l'épreuve → noms des photos copiées
     var etatRemises = EtatRemises()
+    var fichierPistes: URL? { config.map { $0.journal.deletingLastPathComponent().appendingPathComponent("boitiers-pistes.json") } }
     var fichierSynchro: URL? { config.map { $0.journal.deletingLastPathComponent().appendingPathComponent("boitiers-synchro.json") } }
 
     public static let dossierARenvoyer = "_À renvoyer"
@@ -352,6 +359,7 @@ public final class Moteur: ObservableObject {
             self.reconnaissance = nil
             self.chargerRemises()
             self.chargerSynchro()
+            self.chargerPistes()
             self.enAttenteChrono = [:]
             self.pause = false
             self.enLigne?.mettreEnPause(false)
@@ -488,6 +496,7 @@ public final class Moteur: ObservableObject {
             demandeSynchro = nil
             dernierSynchro = nil
             boitiersSynchro = [:]
+            pistesManuelles = [:]
             terrain = []
             remisesFaites = [:]
             etatRemises = EtatRemises()

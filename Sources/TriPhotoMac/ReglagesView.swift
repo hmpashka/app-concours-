@@ -253,6 +253,16 @@ struct ReglagesView: View {
                 }
                 .buttonStyle(BoutonStyle())
             }
+            Ligne("Corriger les codes avec le chrono") {
+                Picker("", selection: $etat.reglages.corrigerAvecChrono) {
+                    Text("Oui : propositions d'après le chrono").tag(true)
+                    Text("Non : info seule (accueil et iPhone)").tag(false)
+                }
+                .labelsHidden()
+                .fixedSize()
+                .onChange(of: etat.reglages.corrigerAvecChrono) { v in etat.moteur.reglerCorrection(v) }
+                .help("« Info seule » : le chrono s'affiche sur l'accueil et les iPhone, mais l'app ne change aucun code ; les photos partent avec le code du photographe.")
+            }
             Ligne("Fin de tour tolérée") {
                 Stepper("\(etat.reglages.finDeTourSecondes) s après l'arrivée", value: $etat.reglages.finDeTourSecondes, in: 0...60, step: 5)
             }

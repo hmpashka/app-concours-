@@ -520,6 +520,7 @@ struct AccueilView: View {
                         }
                     }
                     Spacer()
+                    if etat.reglages.pistes.count > 1 || r.pistesManuelles[b.nom] != nil { choixPiste(b) }
                     Text(Pluriel.photos(b.photos)).font(.system(size: 12)).foregroundStyle(Theme.texteDiscret)
                     if let d = b.derniere {
                         let silence = Date().timeIntervalSince(d)
@@ -529,6 +530,29 @@ struct AccueilView: View {
                 }
             }
         }
+    }
+
+    /// Piste du boîtier (HUGO 06/12/2026) : la correction des codes d'après le chrono ne regarde que cette piste.
+    private func choixPiste(_ b: ResumeMoteur.Boitier) -> some View {
+        let manuelle = r.pistesManuelles[b.nom]
+        let qr = b.synchro?.piste ?? ""
+        let titre = manuelle ?? (qr.isEmpty ? "Piste : auto" : qr)
+        return Menu(titre) {
+            ForEach(etat.reglages.pistes) { p in
+                Button((manuelle ?? qr) == p.nom ? "✓ \(p.nom)" : p.nom) {
+                    let source = ServeurPiste.source(pour: p.nom, reglages: etat.reglages, sources: Array(r.suivis.keys)) ?? ""
+                    moteur.attribuerPiste(boitier: b.nom, piste: p.nom, source: source)
+                }
+            }
+            Divider()
+            Button(qr.isEmpty ? "Automatique (mélange les pistes)" : "Celle de la photo du QR (\(qr))") {
+                moteur.attribuerPiste(boitier: b.nom, piste: nil, source: "")
+            }
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .foregroundStyle(manuelle == nil && qr.isEmpty ? Theme.attention : Theme.texte)
+        .help("Les codes de ce boîtier ne sont comparés qu'aux passages du chrono de cette piste.")
     }
 
     // MARK: - Dernières photos
