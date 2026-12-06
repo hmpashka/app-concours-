@@ -272,13 +272,20 @@ struct AValiderView: View {
                     .buttonStyle(BoutonStyle())
             } else {
                 Button("Refuser (garder le code du photographe)") {
-                    etat.noterSerieValidee(Array(selection), titre: "\(selection.count) photo\(selection.count > 1 ? "s" : "") gardée\(selection.count > 1 ? "s" : "") en \(s.code.isEmpty ? "sans code" : s.code) · \(s.boitier)")
-                    moteur.garderCodePhotographe(Array(selection))
+                    // toute la série garde le code du photographe, cochée ou pas
+                    let tout = s.photos.map(\.id)
+                    etat.noterSerieValidee(tout, titre: "\(tout.count) photo\(tout.count > 1 ? "s" : "") gardée\(tout.count > 1 ? "s" : "") en \(s.code.isEmpty ? "sans code" : s.code) · \(s.boitier)")
+                    moteur.garderCodePhotographe(tout)
                     traitee(s)
                 }
                     .buttonStyle(BoutonStyle())
                     .keyboardShortcut(.cancelAction)
             }
+            Button("Copier pour Lightroom") {
+                copierPourLightroom(s.photos.filter { selection.isEmpty || selection.contains($0.id) })
+            }
+            .buttonStyle(BoutonStyle())
+            .help("Copie les noms des photos cochées (toutes si aucune), séparés par un espace, à coller dans le filtre de Lightroom.")
             Spacer()
             Text("Entrée valide · Échap refuse · le code d'origine reste dans « Identifiant de la tâche »")
                 .font(.system(size: 11)).foregroundStyle(Theme.texteTresDiscret)
@@ -316,6 +323,9 @@ struct AValiderView: View {
             }
         } else {
             moteur.appliquer(code: c.texte, a: Array(selection), qui: s.genre == .rush ? "rush repris" : "chrono")
+            // les photos pas cochées gardent le code du photographe (HUGO 06/12/2026 : rien ne change sans accord)
+            let reste = s.photos.map(\.id).filter { !selection.contains($0) }
+            if !reste.isEmpty { moteur.garderCodePhotographe(reste) }
         }
         traitee(s)
     }
@@ -481,6 +491,11 @@ struct Liste00View: View {
                 SelecteurVue(galerie: choixVue($enGrand) {
                     (moteur.resume.sans00.first { selection.contains($0.id) } ?? moteur.resume.sans00.first).map { String($0.id) }
                 })
+                Button("Copier pour Lightroom") {
+                    copierPourLightroom(moteur.resume.sans00.filter { selection.isEmpty || selection.contains($0.id) })
+                }
+                .buttonStyle(BoutonStyle())
+                .help("Copie les noms des photos choisies (toutes si aucune), séparés par un espace, à coller dans le filtre de Lightroom.")
                 Button("Fermer") { fermer() }.buttonStyle(BoutonStyle()).keyboardShortcut(.cancelAction)
             }
             if !groupes.isEmpty {

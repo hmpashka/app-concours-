@@ -102,10 +102,23 @@ extension Moteur {
             // 2b. Photo de code (ciel, plafond) ? Elle n'est jamais envoyée : elle sert à recoder les photos d'avant.
             if fiche.nettete == 0, let a = apercu.flatMap({ Analyse.analyser($0) }) ?? Analyse.analyser(url) {
                 fiche.nettete = a.nettete
-                fiche.scene = a.scene.rawValue
+                // « code » d'après l'analyse : plus utilisé (photos de code = mémoire seulement, 06/12/2026)
+                fiche.scene = a.scene == .code ? "" : a.scene.rawValue
             }
-            if fiche.codeFinal.isEmpty, fiche.scene == Analyse.Scene.code.rawValue, !fiche.a(Moteur.pasPhotoCode),
-               codePhotographe != nil {
+            // Photo de code : reconnue par la MÉMOIRE (catégorie « code », HUGO 06/12/2026), plus par l'analyse
+            // « ciel ou plafond vide » qui se trompait dans les manèges. Mémoire pas prête : jamais de photo de code.
+            var estCode = false
+            if fiche.codeFinal.isEmpty, !fiche.a(Moteur.pasPhotoCode), codePhotographe != nil, let im = apercu {
+                let det: DetecteurCode? = file.sync {
+                    if detecteurCode == nil, let m = c.memoire {
+                        detecteurCode = DetecteurCode(memoire: m, cache: c.journal.deletingLastPathComponent()
+                            .appendingPathComponent("Empreintes", isDirectory: true))
+                    }
+                    return detecteurCode
+                }
+                if let r = det?.reconnaitre(im), r.code { estCode = true; fiche.confiance = r.confiance }
+            }
+            if estCode {
                 let cote = c.reception.appendingPathComponent(Moteur.dossierPhotosCode, isDirectory: true)
                 try mettreDeCote(url, dans: cote, fiche: &fiche)
                 fiche.etat = .photoCode
@@ -180,6 +193,14 @@ extension Moteur {
                     }
                     return
                 }
+            }
+            // Jamais de copyright vide (HUGO 06/12/2026) : une photo sans code part en « _00 » de l'épreuve en piste
+            // sur la piste de son boîtier, sinon de l'épreuve du dernier code de ce boîtier, sinon « #00_00 ».
+            if fiche.codeFinal.isEmpty, codePhotographe == nil {
+                let b = fiche.boitier, p = fiche.prise
+                let secours = file.sync { codeDeSecours(boitier: b, prise: p) }
+                fiche.codeFinal = secours.texte
+                fiche.noter("sans code", "\(secours.texte) (copyright vide complété)")
             }
             let code = fiche.codeFinal.isEmpty ? codePhotographe : CodePassage.lire(fiche.codeFinal)
             if let code, let couple = c.concours?.couple(pour: code) {
@@ -363,6 +384,21 @@ extension Moteur {
         }
         if f.chute { m.append("CHUTE") }
         return m
+    }
+
+    /// Sur `file` : code « _00 » d'une photo arrivée sans code (copyright vide).
+    func codeDeSecours(boitier: String, prise: Date?) -> CodePassage {
+        if let ch = chrono, let piste = pisteFixe(boitier) ?? pisteDuBoitier[boitier] {
+            let t = prise.map { ch.heureChrono($0, boitier: boitier) } ?? Date().timeIntervalSince1970 + ch.ecart
+            if let p = ch.passages.filter({ $0.source == piste && $0.debut <= t + 5 }).max(by: { $0.debut < $1.debut }) {
+                return CodePassage(epreuve: p.epreuve, dossard: "0")
+            }
+        }
+        if let dernier = (journal?.dernieres(300) ?? []).first(where: { $0.boitier == boitier && CodePassage.lire($0.codeRetenu) != nil }),
+           let c = CodePassage.lire(dernier.codeRetenu) {
+            return CodePassage(epreuve: c.epreuve, dossard: "0")
+        }
+        return CodePassage(epreuve: "0", dossard: "0")
     }
 
     // MARK: - Dossier tampon

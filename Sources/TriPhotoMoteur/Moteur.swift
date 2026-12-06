@@ -306,6 +306,7 @@ public final class Moteur: ObservableObject {
         return q
     }()
     var reconnaissance: Reconnaissance?
+    var detecteurCode: DetecteurCode?                   // photos de code apprises (06/12)
     var dernierDetection = Date.distantPast
     var etatDetections = EtatDetections()
     var dernierRemises = Date.distantPast
@@ -357,6 +358,7 @@ public final class Moteur: ObservableObject {
             self.dernierEnLigne = .distantPast
             self.chargerTerrain()
             self.reconnaissance = nil
+            self.detecteurCode = nil
             self.chargerRemises()
             self.chargerSynchro()
             self.chargerPistes()
@@ -479,6 +481,7 @@ public final class Moteur: ObservableObject {
             suivi = nil
             chrono = nil
             reconnaissance = nil
+            detecteurCode = nil
             tailles = [:]
             enCours = []
             reessayerApres = [:]

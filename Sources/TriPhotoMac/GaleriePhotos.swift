@@ -214,3 +214,17 @@ func choixVue(_ enGrand: Binding<DepartVisionneuse?>, depart: @escaping () -> St
                 if galerie { enGrand.wrappedValue = nil } else if let d = depart() { enGrand.wrappedValue = DepartVisionneuse(id: d) }
             })
 }
+
+
+/// « Copier pour Lightroom » (HUGO 06/12/2026) : les noms des photos (sans « .JPG »), séparés par un seul espace,
+/// à coller dans le filtre de texte de Lightroom (Nom de fichier).
+@MainActor
+func copierPourLightroom(_ fiches: [FichePhoto]) {
+    let noms = fiches.map { f -> String in
+        let n = f.nom.isEmpty ? f.origine : f.nom
+        return (n as NSString).deletingPathExtension
+    }.filter { !$0.isEmpty }
+    guard !noms.isEmpty else { return }
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(noms.joined(separator: " "), forType: .string)
+}

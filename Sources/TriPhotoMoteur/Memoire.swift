@@ -423,6 +423,11 @@ final class Reconnaissance {
         return scenes.count >= 2 || (!plus.isEmpty && (c["bonne"] ?? 0) >= Memoire.minimumExemples)
     }
 
+    /// Cette catégorie a ses 20 exemples dans ce sens, face à au moins une autre catégorie de scène.
+    func pretePour(_ cle: String, vertical: Bool) -> Bool {
+        (comptes[vertical]?[cle] ?? 0) >= Memoire.minimumExemples && prete(vertical: vertical)
+    }
+
     /// Une image plus haute que large (rotation de l'appareil déjà appliquée).
     static func vertical(_ im: CGImage) -> Bool { im.height > im.width }
 
@@ -616,5 +621,61 @@ extension Memoire {
         try? fm.removeItem(at: dossier.appendingPathComponent(".DS_Store"))
         if restes == 0, ((try? fm.contentsOfDirectory(atPath: dossier.path)) ?? ["?"]).isEmpty { try? fm.removeItem(at: dossier) }
         return (deplaces, restes)
+    }
+}
+
+
+/// Photos de code reconnues par la Mémoire (HUGO 06/12/2026), comme les photos du sol : plus d'analyse « ciel ou
+/// plafond vide » (elle se trompait dans les manèges). Tant que la catégorie « code » n'a pas ses 20 exemples,
+/// aucune photo n'est mise de côté comme photo de code. Utilisable par plusieurs photos à la fois : la mémoire est
+/// relue en arrière-plan (toutes les 2 minutes au plus), jamais pendant le tri d'une photo.
+final class DetecteurCode {
+    private let memoire: Memoire
+    private let cache: URL
+    private let verrou = NSLock()
+    private var courante: Reconnaissance?
+    private var relueLe = Date.distantPast
+    private var enLecture = false
+    private static let fileLecture = DispatchQueue(label: "tri-photo.detecteur-code", qos: .utility)
+
+    init(memoire: Memoire, cache: URL) {
+        self.memoire = memoire
+        self.cache = cache
+    }
+
+    private func relireSiBesoin() {
+        verrou.lock()
+        let faut = !enLecture && (courante == nil || Date().timeIntervalSince(relueLe) > 120
+                                  || memoire.version != versionLue)
+        if faut { enLecture = true }
+        verrou.unlock()
+        guard faut else { return }
+        DetecteurCode.fileLecture.async { [weak self] in
+            guard let self else { return }
+            let r = Reconnaissance(memoire: self.memoire, cache: self.cache)
+            r.actualiser(forcer: true)
+            self.verrou.lock()
+            self.courante = r
+            self.relueLe = Date()
+            self.versionLue = self.memoire.version
+            self.enLecture = false
+            self.verrou.unlock()
+        }
+    }
+    private var versionLue = -1
+
+    /// nil : la mémoire n'est pas encore prête pour les photos de code (rien n'est décidé).
+    func reconnaitre(_ im: CGImage) -> (code: Bool, confiance: Int)? {
+        relireSiBesoin()
+        let vertical = Reconnaissance.vertical(im)
+        verrou.lock()
+        let r = courante
+        let prete = r?.pretePour("code", vertical: vertical) ?? false
+        verrou.unlock()
+        guard prete, let r, let v = Reconnaissance.empreinte(im) else { return nil }
+        verrou.lock()
+        let res = r.reconnaitre(v, vertical: vertical)
+        verrou.unlock()
+        return (res.scene == "code", res.confiance)
     }
 }

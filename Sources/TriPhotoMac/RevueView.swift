@@ -746,6 +746,9 @@ struct RevueView: View {
         }
         Button(court ? "Code K" : "Changer le code… (K)") { nouveauCode = f.codeRetenu; changerCode = true }
             .buttonStyle(BoutonStyle())
+        Button(court ? "Copier LR" : "Copier pour Lightroom") { copierPourLightroom(cibles.map { photos[$0] }) }
+            .buttonStyle(BoutonStyle())
+            .help("Copie les noms des photos choisies, séparés par un espace, à coller dans le filtre de Lightroom.")
     }
 
     /// L'ancienne ligne de saisie du code est remplacée par la fenêtre « Changer le code » (ChangerCodeView).

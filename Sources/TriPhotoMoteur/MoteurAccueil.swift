@@ -113,7 +113,10 @@ extension Moteur {
             }
             if let id = courante {
                 series[id]?.photos.append(f)
-                series[id]?.preselection.insert(f.id)
+                // Le code du photographe n'est JAMAIS coché d'office (HUGO 06/12/2026) : seules les photos en _00 ou
+                // sans code le sont ; pour remplacer un vrai code, HUGO coche lui-même.
+                let k = CodePassage.lire(f.code)
+                if k == nil || k?.special == .inconnu { series[id]?.preselection.insert(f.id) }
                 // lecture d'abord dans une variable : lire et modifier « series » dans la même ligne est refusé
                 let confiance = series[id]?.confiance ?? 100
                 series[id]?.confiance = min(confiance, f.confiance)
@@ -150,15 +153,16 @@ extension Moteur {
                 p.boitier == f.boitier && p.code == f.code && p.proposition == f.proposition
                     && (f.prise ?? f.recue).timeIntervalSince(p.prise ?? p.recue) < 60
             } ?? false
+            let sansVraiCode = CodePassage.lire(f.code).map { $0.special == .inconnu } ?? true
             if meme, !rushs.isEmpty {
                 rushs[rushs.count - 1].photos.append(f)
-                rushs[rushs.count - 1].preselection.insert(f.id)
+                if sansVraiCode { rushs[rushs.count - 1].preselection.insert(f.id) }
                 let confiance = rushs[rushs.count - 1].confiance
                 rushs[rushs.count - 1].confiance = min(confiance, f.confiance)
             } else {
                 rushs.append(SerieAValider(id: "rush-\(f.id)", genre: .rush, boitier: f.boitier, photos: [f], photoCode: nil,
                                            code: f.code, proposition: f.proposition, raison: f.raison,
-                                           confiance: f.confiance, preselection: [f.id]))
+                                           confiance: f.confiance, preselection: sansVraiCode ? [f.id] : []))
             }
             prec = f
         }

@@ -109,6 +109,7 @@ extension Moteur {
         file.async { [weak self] in
             self?.config?.memoire = m
             self?.reconnaissance = nil
+            self?.detecteurCode = nil
         }
     }
 
