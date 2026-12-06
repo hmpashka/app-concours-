@@ -628,6 +628,10 @@ struct RevueView: View {
                     }
                 } else if courante != nil {
                     Text("Photo \(index + 1) sur \(photos.count)").font(.system(size: 13, weight: .semibold)).fixedSize()
+                    if let f = courante {
+                        Text(f.nom.isEmpty ? f.origine : f.nom).font(.system(size: 20, weight: .bold, design: .monospaced))
+                            .textSelection(.enabled).fixedSize()
+                    }
                     aide(["← → avancer · B F S T C classer · X chute · M meilleure · R réseaux · G galerie · P plein écran · Échap galerie",
                           "← → avancer · lettre : classer · G galerie · P plein écran",
                           "← → · G · P"])

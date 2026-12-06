@@ -91,6 +91,8 @@ struct ElementVisionneuse: Identifiable {
     var chemins: [String]
     var titre: String
     var detail: String = ""
+    /// Nom de la photo d'origine (« DR__7559-48.JPG »), affiché en gros (HUGO 06/12/2026).
+    var nom: String = ""
 }
 
 /// Une photo en grand, en entier (portrait ou paysage), dans une fenêtre par-dessus l'écran.
@@ -125,6 +127,9 @@ struct Visionneuse: View {
                 Text(elements.isEmpty ? "Aucune photo" : "Photo \(index + 1) sur \(elements.count)")
                     .font(.system(size: 13, weight: .semibold))
                 if let e = courant {
+                    if !e.nom.isEmpty {
+                        Text(e.nom).font(.system(size: 20, weight: .bold, design: .monospaced)).textSelection(.enabled)
+                    }
                     Text(e.titre).font(.system(size: 13, design: .monospaced))
                     Text(e.detail).font(.system(size: 12)).foregroundStyle(Theme.texteDiscret).lineLimit(1)
                 }
@@ -197,7 +202,8 @@ extension FichePhoto {
         ElementVisionneuse(
             id: String(id), chemins: [copie, chemin], titre: codeRetenu.isEmpty ? "sans code" : codeRetenu,
             detail: [cavalier.isEmpty ? nil : "\(cavalier) · \(cheval)", boitier,
-                     prise.map { $0.formatted(date: .omitted, time: .standard) }].compactMap { $0 }.joined(separator: " · "))
+                     prise.map { $0.formatted(date: .omitted, time: .standard) }].compactMap { $0 }.joined(separator: " · "),
+            nom: nom.isEmpty ? origine : nom)
     }
 }
 
