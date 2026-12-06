@@ -435,6 +435,20 @@ extension Moteur {
         for b in pistesManuelles.keys { pisteDuBoitier[b] = pisteFixe(b) }
     }
 
+    /// « Réessayer maintenant » (Boîte noire › Liaisons, HUGO 06/12/2026) : un problème réglé en coulisse (NAS
+    /// rebranché, galerie revenue…) est repris tout de suite, sans attendre la fin des délais entre deux essais.
+    public func reessayerMaintenant() {
+        file.async { [weak self] in
+            guard let self else { return }
+            self.dernierEnvoiNAS = .distantPast
+            self.envoyerBoite(Date())
+            self.galerie?.maintenant()
+            self.enLigne?.envoyerMaintenant()
+            self.chrono?.actualiserSiBesoin(depuis: self.debutJournee)
+            if let j = self.journal { self.publier(journal: j, maintenant: Date(), forcer: true) }
+        }
+    }
+
     /// Galerie du stand : rafraîchir tout de suite (bouton).
     public func rafraichirGalerie() { file.async { [weak self] in self?.galerie?.maintenant() } }
 

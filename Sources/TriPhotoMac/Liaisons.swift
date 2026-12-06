@@ -82,6 +82,19 @@ final class SuiviLiaisons: ObservableObject {
         verifieLe = maintenant
     }
 
+    /// « Réessayer maintenant » sur une liaison en rouge ou orange : tout est retenté tout de suite, puis revérifié.
+    func reessayer(_ id: String, _ e: Etat) {
+        e.verifierNAS()
+        e.moteur.reessayerMaintenant()
+        if id == "admin" { Task { await e.boiteNoire.lireAdmin(e) } }
+        Task { @MainActor [weak self] in
+            for d: UInt64 in [1, 3, 6] {
+                try? await Task.sleep(nanoseconds: d * 1_000_000_000)
+                self?.verifier(e)
+            }
+        }
+    }
+
     /// Coupures du jour d'une liaison, pour sa frise.
     func coupuresDuJour(_ id: String) -> [CoupureLiaison] { coupures.filter { $0.liaison == id } }
 
@@ -314,7 +327,8 @@ struct LiaisonsView: View {
     /// Ligne « à régler » : toute la ligne est cliquable (loi de Fitts) ; elle s'agrandit en place avec la frise.
     private func ligneProbleme(_ x: Liaison) -> some View {
         let depuis = suivi.coupuresDuJour(x.id).first { $0.fin == nil }?.debut
-        return Button { ouverte = ouverte == x.id ? nil : x.id } label: {
+        return VStack(alignment: .leading, spacing: 0) {
+        Button { ouverte = ouverte == x.id ? nil : x.id } label: {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 10) {
                     Circle().fill(couleur(x.etat)).frame(width: 9, height: 9)
@@ -336,6 +350,16 @@ struct LiaisonsView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(BoutonPresse())
+        // Problème réglé en coulisse (HUGO 06/12/2026) : on force un nouvel essai tout de suite.
+        Button {
+            if let e = Etat.courant { suivi.reessayer(x.id, e) }
+        } label: {
+            Label("Réessayer maintenant", systemImage: "arrow.clockwise")
+        }
+        .buttonStyle(BoutonStyle())
+        .padding(.leading, 35).padding(.bottom, 12)
+        .help("Problème réglé de ton côté ? L'app réessaie tout de suite au lieu d'attendre le prochain essai.")
+        }
     }
 
     private func colonne(_ l: [Liaison]) -> some View {
