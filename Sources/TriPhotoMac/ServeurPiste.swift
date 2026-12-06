@@ -495,7 +495,7 @@ final class ServeurPiste: ObservableObject {
             var info: [String] = []
             if let s = ServeurPiste.source(pour: p.nom, reglages: reg, sources: sources), let suivi = r.suivis[s] {
                 if !suivi.carriere.isEmpty { info.append(suivi.carriere) }
-                if !suivi.epreuve.isEmpty { info.append("#\(suivi.epreuve) en piste") }
+                if !suivi.epreuve.isEmpty { info.append("#\(CodePassage.deuxChiffres(suivi.epreuve)) en piste") }
             }
             let la = connectes.filter { $0.piste == p.nom && !$0.nom.isEmpty }.map(\.nom)
             if !la.isEmpty { info.append(la.joined(separator: ", ") + (la.count > 1 ? " y sont" : " y est")) }

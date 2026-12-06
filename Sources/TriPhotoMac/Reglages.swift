@@ -23,6 +23,8 @@ struct ReglagesConcours: Codable, Equatable {
         var urlIncrustation = ""
         var zones: [String: [Double]] = [:]               // zone → [x, y, largeur, hauteur] en fractions de la page
         var epreuveForcee = ""                            // numéro d'épreuve choisi à la main (vide : lu sur la page)
+        /// Faux : chrono gardé dans la liste mais pas branché (HUGO 06/12/2026, « le défaire sans le supprimer »).
+        var actif = true
 
         init(genre: Genre, nom: String) {
             self.genre = genre
@@ -40,6 +42,7 @@ struct ReglagesConcours: Codable, Equatable {
             urlIncrustation = (try? c.decode(String.self, forKey: .urlIncrustation)) ?? ""
             zones = (try? c.decode([String: [Double]].self, forKey: .zones)) ?? [:]
             epreuveForcee = (try? c.decode(String.self, forKey: .epreuveForcee)) ?? ""
+            actif = (try? c.decode(Bool.self, forKey: .actif)) ?? true
         }
 
         /// Réglé assez pour être interrogé.

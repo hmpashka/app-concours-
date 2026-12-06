@@ -404,7 +404,7 @@ struct AValiderView: View {
                     HStack(alignment: .top) {
                         Text(Self.heures(p)).font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.texteDiscret)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text("#\(p.epreuve)_\(p.dossard)").font(.system(size: 12, weight: .semibold, design: .monospaced))
+                            Text(p.code.texte).font(.system(size: 12, weight: .semibold, design: .monospaced))
                             Text(p.cavalier).font(.system(size: 11)).foregroundStyle(Theme.texteDiscret).lineLimit(1)
                         }
                     }
@@ -524,7 +524,7 @@ struct Liste00View: View {
             ScrollView(.horizontal) {
                 HStack {
                     ForEach(Array(moteur.resume.passagesRecents.enumerated()), id: \.offset) { _, p in
-                        Button("\(AValiderView.heures(p)) · #\(p.epreuve)_\(p.dossard) \(p.cavalier)") {
+                        Button("\(AValiderView.heures(p)) · \(p.code.texte) \(p.cavalier)") {
                             saisie = p.code.texte
                         }
                         .buttonStyle(BoutonStyle())

@@ -133,7 +133,7 @@ struct DirectView: View {
     private var titreEpreuve: String {
         guard let d else { return "En attente du Mac…" }
         if d.epreuve.isEmpty { return "Pas d'épreuve en cours" }
-        return "#\(d.epreuve)" + (d.nomEpreuve.isEmpty ? "" : " · \(d.nomEpreuve)")
+        return "#\(CodePassage.deuxChiffres(d.epreuve))" + (d.nomEpreuve.isEmpty ? "" : " · \(d.nomEpreuve)")
     }
 
     // MARK: - En piste

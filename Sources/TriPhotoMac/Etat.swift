@@ -75,6 +75,10 @@ final class Etat: ObservableObject {
     let raccourcis = Raccourcis()
     let moteur = Moteur()
     @Published var erreurDemarrage: String?
+    /// Réglages avec lesquels le tri tourne (HUGO 06/12/2026) : s'ils diffèrent des réglages affichés, le bouton
+    /// « Appliquer les modifications » apparaît. nil : tri arrêté.
+    @Published var reglagesEnCours: ReglagesConcours?
+    var modificationsEnAttente: Bool { moteur.actif && reglagesEnCours != nil && reglagesEnCours != reglages }
     let entrainement: Entrainement
     /// Une capture Horse & Comp par chrono Horse & Comp des réglages (page cachée, texte seulement).
     private(set) var captures: [String: CaptureHorseComp] = [:]
@@ -494,7 +498,15 @@ final class Etat: ObservableObject {
     // MARK: - Journée (moteur photos)
 
     /// Démarre le tri : vérifie les dossiers, lit le .cube, puis lance le moteur et ouvre l'accueil.
-    func demarrerJournee() {
+    /// « Appliquer les modifications » (HUGO 06/12/2026) : le tri repart tout de suite avec les nouveaux réglages
+    /// (pistes, chronos, dossiers…), sans repasser par l'accueil ni la photo test. La pause est gardée.
+    func appliquerModifications() {
+        let enPause = moteur.resume.pauseDepuis != nil
+        demarrerJournee(appliquer: true)
+        if enPause, moteur.actif { moteur.mettreEnPause(true) }
+    }
+
+    func demarrerJournee(appliquer: Bool = false) {
         let r = reglages
         func dossier(_ chemin: String, _ nom: String) throws -> URL {
             var estDossier: ObjCBool = false
@@ -526,9 +538,9 @@ final class Etat: ObservableObject {
                 liens.append(ConfigLienChrono(id: "entrainement", nom: "Entraînement",
                                               fichierPassages: URL(fileURLWithPath: r.fichierPassagesEntrainement)))
             } else {
-                liens += r.chronos.filter { $0.genre == .hmTiming && $0.pret }.map(r.lien)
+                liens += r.chronos.filter { $0.genre == .hmTiming && $0.pret && $0.actif }.map(r.lien)
             }
-            let horseComp = r.chronos.filter { $0.genre == .horseComp && $0.pret }
+            let horseComp = r.chronos.filter { $0.genre == .horseComp && $0.pret && $0.actif }
             liens += horseComp.map(r.lien)
             let chrono: ConfigChrono? = liens.isEmpty ? nil
                 : ConfigChrono(liens: liens, apresArrivee: Double(r.finDeTourSecondes), latence: Double(r.latenceSecondes),
@@ -564,6 +576,8 @@ final class Etat: ObservableObject {
             // captures de chronos retirés des réglages : fermées
             for (id, cap) in captures where !horseComp.contains(where: { $0.id.uuidString == id }) && cap.ouverte { cap.fermer() }
             erreurDemarrage = nil
+            reglagesEnCours = r
+            if appliquer { return }
             ecran = .accueil
             if r.testAuDemarrage { test.lancer(self) }
         } catch {
@@ -571,7 +585,7 @@ final class Etat: ObservableObject {
         }
     }
 
-    func arreterJournee() { moteur.arreter() }
+    func arreterJournee() { moteur.arreter(); reglagesEnCours = nil }
 
     // MARK: - Prêt à démarrer ?
 

@@ -118,6 +118,27 @@ struct ReglagesView: View {
         .buttonStyle(BoutonPlat())
     }
 
+    /// Le tri tourne avec d'anciens réglages (HUGO 06/12/2026) : un clic et il repart avec les nouveaux.
+    private var bandeauAppliquer: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Réglages modifiés pendant le tri").font(.system(size: 13, weight: .semibold))
+                Text("Ils ne comptent qu'une fois appliqués. Le tri repart aussitôt, sans rien perdre.")
+                    .font(.system(size: 11)).foregroundStyle(Theme.texteDiscret)
+            }
+            Spacer()
+            Button("Annuler les modifications") {
+                if let r = etat.reglagesEnCours { etat.reglages = r; etat.moteur.reglerCorrection(r.corrigerAvecChrono) }
+            }
+                .buttonStyle(BoutonStyle())
+            Button("Appliquer les modifications") { etat.appliquerModifications() }
+                .buttonStyle(BoutonStyle(principal: true))
+        }
+        .padding(10)
+        .background(Theme.carte, in: RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.accent))
+    }
+
     // MARK: - Centre
 
     @ViewBuilder
@@ -131,6 +152,7 @@ struct ReglagesView: View {
             ScrollViewReader { lecteur in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
+                        if etat.modificationsEnAttente { bandeauAppliquer }
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Réglages du concours").font(.system(size: 18, weight: .semibold))
                             Text("Gardés d'un jour à l'autre pour un concours sur plusieurs jours.")
@@ -1085,6 +1107,11 @@ struct PretADemarrer: View {
                 }
             }
             if moteurActif {
+                if etat.modificationsEnAttente {
+                    Button("Appliquer les modifications") { etat.appliquerModifications() }
+                        .buttonStyle(BoutonStyle(principal: true))
+                        .padding(.top, 8)
+                }
                 Button("Arrêter le tri") { etat.arreterJournee() }
                     .buttonStyle(BoutonStyle())
                     .padding(.top, 8)
@@ -1246,6 +1273,8 @@ struct LigneChrono: View {
                     }
                     .buttonStyle(BoutonStyle(principal: chrono.zones["dossard"] == nil)).fixedSize()
                 }
+                Toggle("Branché", isOn: $chrono.actif).toggleStyle(.switch).fixedSize()
+                    .help("Débranché : le chrono reste réglé mais l'app ne l'interroge plus (« Appliquer les modifications » pendant le tri).")
                 Button("Retirer") { etat.reglages.chronos.removeAll { $0.id == chrono.id } }
                     .buttonStyle(BoutonStyle()).fixedSize()
                     .help("Les pistes de ce chrono passent « trouvé tout seul ».")
@@ -1260,6 +1289,7 @@ struct LigneChrono: View {
     private var voyant: some View {
         let e = moteur.resume.chrono?.liens.first { $0.id == chrono.id.uuidString }
         let v: (Color, String) = {
+            if !chrono.actif { return (Theme.texteTresDiscret, "débranché") }
             if let e {
                 switch e.ok {
                 case .some(true): return (Theme.ok, "répond" + (e.sources.isEmpty ? "" : " · " + e.sources.joined(separator: ", ")))
