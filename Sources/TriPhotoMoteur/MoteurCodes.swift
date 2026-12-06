@@ -341,6 +341,8 @@ extension Moteur {
         if !ids.isEmpty { appliquer(code: photoCode.code, a: ids, qui: "photo de code") }
         file.async { [weak self] in
             guard let j = self?.journal, var f = j.fiche(id: photoCode.id) else { return }
+            // La Mémoire apprend toute seule (HUGO 06/12/2026) : une photo de code utilisée devient un exemple « code ».
+            if !ids.isEmpty { self?.apprendre(f, categorie: "code") }
             f.serie = ""
             f.noter("HUGO", ids.isEmpty ? "photo de code ignorée" : "photo de code appliquée à \(ids.count) photos")
             j.mettreAJour(f)
@@ -351,11 +353,25 @@ extension Moteur {
     public func pasUnePhotoDeCode(_ photoCode: FichePhoto) {
         file.async { [weak self] in
             guard let self, let c = self.config, let j = self.journal, var f = j.fiche(id: photoCode.id), f.etat == .photoCode else { return }
+            // contre-exemple pour la Mémoire : une vraie photo (avant qu'elle reparte dans le tri et change de place)
+            self.apprendre(f, categorie: "bonne")
             f.marquer(Moteur.pasPhotoCode)
             f.serie = ""
             self.remettreEnReception(&f, config: c)
             f.etat = .recue
             j.mettreAJour(f)
+        }
+    }
+
+    /// Sur `file` : ajoute la photo à la Mémoire. La vignette est lue tout de suite (la photo peut bouger juste après),
+    /// l'écriture dans le dossier iCloud se fait en arrière-plan. L'original n'est que lu.
+    func apprendre(_ f: FichePhoto, categorie: String) {
+        guard let m = config?.memoire, m.accessible else { return }
+        let url = URL(fileURLWithPath: f.chemin)
+        guard let im = Memoire.image(url, cote: Memoire.cote) else { return }
+        let nom = Memoire.nomExemple(photo: f.origine)
+        DispatchQueue.global(qos: .utility).async {
+            _ = try? m.ajouter(image: im, categorie: categorie, nom: nom)
         }
     }
 

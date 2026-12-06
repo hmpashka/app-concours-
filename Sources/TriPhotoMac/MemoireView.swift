@@ -86,11 +86,11 @@ struct MemoireView: View {
                                 Text(c.nom).font(.system(size: 13, weight: choisie == c.cle ? .semibold : .regular))
                                 Spacer()
                                 // horizontales ▭ et verticales ▯ apprennent chacune de leur côté (20 exemples chacune),
-                                // sauf le sol (les deux sens ensemble)
-                                if c.cle == "sol" {
+                                // sauf le sol et le code (les deux sens ensemble)
+                                if c.cle == "sol" || c.cle == "code" {
                                     Text("\(c.exemples)").font(.system(size: 12, design: .monospaced))
                                         .foregroundStyle(c.exemples >= Memoire.minimumExemples ? Theme.ok : Theme.texteDiscret)
-                                        .help("Le sol apprend avec les photos verticales et horizontales réunies.")
+                                        .help("\(c.nom) : apprend avec les photos verticales et horizontales réunies (appareil pointé vers le bas ou vers le haut).")
                                 } else {
                                     Text("▭ \(c.horizontales)").font(.system(size: 12, design: .monospaced))
                                         .foregroundStyle(c.horizontales >= Memoire.minimumExemples ? Theme.ok : Theme.texteDiscret)

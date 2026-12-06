@@ -307,6 +307,7 @@ public final class Moteur: ObservableObject {
     }()
     var reconnaissance: Reconnaissance?
     var detecteurCode: DetecteurCode?                   // photos de code apprises (06/12)
+    var regardsCode: [String: IndicesCode] = [:]        // regard déjà fait sur une photo de code possible (par chemin)
     var dernierDetection = Date.distantPast
     var etatDetections = EtatDetections()
     var dernierRemises = Date.distantPast
@@ -359,6 +360,7 @@ public final class Moteur: ObservableObject {
             self.chargerTerrain()
             self.reconnaissance = nil
             self.detecteurCode = nil
+            self.regardsCode = [:]
             self.chargerRemises()
             self.chargerSynchro()
             self.chargerPistes()
@@ -482,6 +484,7 @@ public final class Moteur: ObservableObject {
             chrono = nil
             reconnaissance = nil
             detecteurCode = nil
+            regardsCode = [:]
             tailles = [:]
             enCours = []
             reessayerApres = [:]

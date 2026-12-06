@@ -235,6 +235,18 @@ final class Journal {
         return liste(st).reversed()
     }
 
+    /// Les `n` premières photos d'un boîtier prises juste après une heure (photo de code : est-elle isolée ?).
+    func suivantes(boitier: String, apres: Date, n: Int) -> [FichePhoto] {
+        let st = preparer("""
+        SELECT \(Journal.colonnes) FROM photos WHERE boitier=? AND prise>? AND prise<=?
+          AND etat NOT IN ('ecartee','aRenvoyer','doublon','retiree','synchro') ORDER BY prise LIMIT ?
+        """)
+        defer { sqlite3_finalize(st) }
+        lier(st, 1, boitier); lier(st, 2, apres); lier(st, 3, apres.addingTimeInterval(3600))
+        sqlite3_bind_int(st, 4, Int32(n))
+        return liste(st)
+    }
+
     /// Photos parties aujourd'hui en _00 ou sans code (à attribuer).
     func fiches00(depuis: Date, limite: Int = 300) -> [FichePhoto] {
         let st = preparer("""
