@@ -217,7 +217,29 @@ final class BoiteNoire: ObservableObject {
             if let a = parId[v.id], !a.concours.hasPrefix("week-end-"), v.concours.hasPrefix("week-end-") { continue }
             parId[v.id] = v
         }
-        ventesAdmin = Array(parId.values)
+        ventesAdmin = Self.sansDoubles(Array(parId.values))
+    }
+
+    /// La même commande de l'admin lue sous deux noms de remorque (HUGO 07/12/2026 : tout compté en double au
+    /// concours du 06/12, « BERTHA » et « Mac mini REMORQUE 1 ») : le Mac prenait le nom de l'UDM, ou son propre nom
+    /// quand l'UDM n'était pas reconnu. Même n° admin + même heure de création (à la minute) =
+    /// même commande : on n'en garde qu'une (celle rangée dans le vrai concours, puis la payée).
+    static func sansDoubles(_ vs: [VenteNoire]) -> [VenteNoire] {
+        var gardees: [String: VenteNoire] = [:]
+        var autres: [VenteNoire] = []
+        for v in vs {
+            guard v.source == .admin, !v.numeroAdmin.isEmpty else { autres.append(v); continue }
+            let cle = v.numeroAdmin + "|" + String(Int(v.date.timeIntervalSince1970 / 60))
+            if let a = gardees[cle] {
+                let semaineV = v.concours.hasPrefix("week-end-"), semaineA = a.concours.hasPrefix("week-end-")
+                let mieux = (semaineA && !semaineV)
+                    || (semaineA == semaineV && ((v.paye && !a.paye) || (v.paye == a.paye && v.remorque < a.remorque && !v.remorque.isEmpty)))
+                if mieux { gardees[cle] = v }
+            } else {
+                gardees[cle] = v
+            }
+        }
+        return autres + Array(gardees.values)
     }
 
     /// Fixe l'objectif d'un concours (0 : pas d'objectif). Écrit tout de suite, l'iPad le reçoit au tour suivant.
@@ -389,7 +411,17 @@ extension Etat {
 
     /// La remorque où ce Mac est branché : le nom de l'UDM reconnu (« Remorque A »), sinon le nom du Mac.
     var nomRemorque: String {
-        if let u = StandsUniFi.partages.udmIci?.nom, !u.isEmpty { return u }
+        let d = UserDefaults.standard
+        if let u = StandsUniFi.partages.udmIci?.nom, !u.isEmpty {
+            if d.string(forKey: "derniereRemorque") != u { d.set(u, forKey: "derniereRemorque") }
+            let t = Date().timeIntervalSince1970
+            if t - d.double(forKey: "derniereRemorqueVue") > 600 { d.set(t, forKey: "derniereRemorqueVue") }
+            return u
+        }
+        // UDM pas (encore) reconnu : on garde la remorque vue dans les 12 dernières heures, pour ne pas ranger les
+        // mêmes commandes sous deux noms (la cause du « tout compté en double » du 06/12/2026).
+        if let u = d.string(forKey: "derniereRemorque"), !u.isEmpty,
+           Date().timeIntervalSince1970 - d.double(forKey: "derniereRemorqueVue") < 12 * 3600 { return u }
         return Host.current().localizedName ?? "Mac"
     }
 
