@@ -55,6 +55,28 @@ final class IndicesCodeTests: XCTestCase {
         XCTAssertTrue(i.estCode)
     }
 
+    func testPanneauOuTetiere() {
+        var i = IndicesCode()
+        i.avantIsole = true
+        i.sujet = 0.9                         // le cheval est dans la photo (têtière)
+        i.numeroLu = true
+        i.apresVues = 5
+        i.apresMemeCode = 0
+        XCTAssertTrue(i.estCode)
+        XCTAssertTrue(i.texte.contains("numéro du dossard lu"))
+    }
+
+    func testPremierePhotoDunCavalierAvecSonNumero() {
+        var i = IndicesCode()
+        i.avantIsole = true
+        i.sujet = 0.9
+        i.numeroLu = true                     // numéro sur le tapis de la 1re photo du cavalier
+        i.apresVues = 5
+        i.apresMemeCode = 5
+        i.memoire = 0.9
+        XCTAssertFalse(i.estCode, "suivie de photos au même code : photo normale")
+    }
+
     func testTexteEnClair() {
         XCTAssertTrue(vide().texte.contains("code différent des photos d'avant"))
         XCTAssertTrue(vide().texte.contains("Mémoire pas encore prête"))

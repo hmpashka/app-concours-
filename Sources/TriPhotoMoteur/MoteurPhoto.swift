@@ -107,8 +107,8 @@ extension Moteur {
             }
             // Photo de code (refonte HUGO 06/12/2026) : un FAISCEAU D'INDICES au lieu du seul regard de la Mémoire.
             // 1) son code est différent des photos d'avant du même boîtier (obligatoire, et seules ces photos-là sont
-            //    regardées : c'est rare, donc ça ne charge pas le Mac) ; 2) l'image est vide (Mémoire, ni cheval ni
-            //    cavalier, ciel ou plafond) ; 3) très peu de photos d'après ont son code : on attend quelques photos du
+            //    regardées : c'est rare, donc ça ne charge pas le Mac) ; 2) l'image est un repère : vide (Mémoire, ni
+            //    cheval ni cavalier, ciel ou plafond) ou numéro du dossard lisible (panneau, têtière, HUGO 07/12) ; 3) très peu de photos d'après ont son code : on attend quelques photos du
             //    même boîtier (2 minutes au plus) avant de décider. Ce n'est qu'une proposition dans « À valider ».
             var estCode = false
             var raisonCode = ""
@@ -130,12 +130,12 @@ extension Moteur {
                             detecteurCode = d
                             return d
                         }
-                        ind = det.regarder(im)
+                        ind = det.regarder(im, url: url, code: code)
                         ind.avantIsole = true
                         let r = ind
                         file.sync { regardsCode[chemin] = r }
                     }
-                    if ind.imageVide {
+                    if ind.imageRepere {
                         let apres = file.sync { journal?.suivantes(boitier: b, apres: prise, n: IndicesCode.apresAttendues) ?? [] }
                         ind.apresVues = apres.count
                         ind.apresMemeCode = apres.filter { CodePassage.lire($0.code) == code }.count
