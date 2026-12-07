@@ -173,6 +173,36 @@ final class BoiteNoire: ObservableObject {
 
     init(racine: URL) { self.racine = racine }
 
+    /// Noms d'un même point de vente (« Mac mini REMORQUE 1 » → « GROSSE BERTHA ») : le Mac range sous son propre
+    /// nom quand son UDM n'est pas reconnu. Fichier commun « alias-remorques.json » à la racine de la boîte noire.
+    private(set) var alias: [String: String] = [:]
+    /// Nom affiché → noms réels des dossiers (pour relire événements et instantanés de tous les noms).
+    private var nomsReels: [String: Set<String>] = [:]
+    private var aliasNotes: Set<String> = []
+    private var fichierAlias: URL { racine.appendingPathComponent("alias-remorques.json") }
+
+    func noterAlias(_ mac: String, _ udm: String) {
+        let cle = mac + "→" + udm
+        guard !aliasNotes.contains(cle) else { return }
+        aliasNotes.insert(cle)
+        // hors du dessin de l'écran (appelé depuis nomRemorque)
+        Task { @MainActor in
+            var a = (try? JSONDecoder().decode([String: String].self, from: Data(contentsOf: self.fichierAlias))) ?? [:]
+            guard a[mac] != udm else { return }
+            a[mac] = udm
+            try? FileManager.default.createDirectory(at: self.racine, withIntermediateDirectories: true)
+            if let d = try? JSONEncoder().encode(a) { try? d.write(to: self.fichierAlias, options: .atomic) }
+            self.relire()
+        }
+    }
+
+    /// Nom du point de vente pour un nom de remorque (suit les alias, sans boucle).
+    func pointDeVente(_ r: String) -> String {
+        var n = r, vus: Set<String> = []
+        while let a = alias[n], !vus.contains(a) { vus.insert(n); n = a }
+        return n
+    }
+
     func changerRacine(_ r: URL) {
         racine = r
         relire()
@@ -207,17 +237,53 @@ final class BoiteNoire: ObservableObject {
                 try? fm.startDownloadingUbiquitousItem(at: vrai)
             }
         }
+        alias = (try? JSONDecoder().decode([String: String].self, from: Data(contentsOf: fichierAlias))) ?? [:]
+        // Deviné aussi : deux noms qui ont lu les MÊMES commandes de l'admin (même n°, même minute, au moins 3)
+        // sont le même point de vente. On garde le nom d'un UDM connu, sinon le premier dans l'ordre.
+        let udms = Set(StandsUniFi.partages.udms.map(\.nom))
+        var parCommande: [String: Set<String>] = [:]
+        for v in vs where v.source == .admin && !v.numeroAdmin.isEmpty && !v.remorque.isEmpty {
+            parCommande[v.numeroAdmin + "|" + String(Int(v.date.timeIntervalSince1970 / 60)), default: []].insert(v.remorque)
+        }
+        var paires: [[String]: Int] = [:]
+        for noms in parCommande.values where noms.count == 2 { paires[noms.sorted(), default: 0] += 1 }
+        for (p, n) in paires where n >= 3 {
+            let a = pointDeVente(p[0]), b = pointDeVente(p[1])
+            guard a != b else { continue }
+            let garde = udms.contains(b) && !udms.contains(a) ? b : a
+            alias[garde == a ? b : a] = garde
+        }
+        // même point de vente sous deux noms : un seul concours, une seule remorque
+        var reels: [String: Set<String>] = [:]
+        var parId: [String: ConcoursNoir] = [:]
+        for var c in cs {
+            let p = pointDeVente(c.remorque)
+            reels[p, default: [p]].insert(c.remorque)
+            c.remorque = p
+            if var a = parId[c.id] {
+                a.debut = min(a.debut, c.debut); a.fin = max(a.fin, c.fin)
+                parId[c.id] = a
+            } else { parId[c.id] = c }
+        }
+        vs = vs.map { v in
+            var v = v
+            let p = pointDeVente(v.remorque)
+            if p != v.remorque { reels[p, default: [p]].insert(v.remorque); v.remorque = p }
+            return v
+        }
+        nomsReels = reels
+        cs = Array(parId.values)
         concours = cs.sorted { $0.debut > $1.debut }
         objectifs = obj
         objectifsCA = objCA
         // une commande reprise de l'historique (rangée par week-end) puis lue pendant son concours : on garde la
         // version rangée dans le vrai concours
-        var parId: [String: VenteNoire] = [:]
+        var parIdV: [String: VenteNoire] = [:]
         for v in vs {
-            if let a = parId[v.id], !a.concours.hasPrefix("week-end-"), v.concours.hasPrefix("week-end-") { continue }
-            parId[v.id] = v
+            if let a = parIdV[v.id], !a.concours.hasPrefix("week-end-"), v.concours.hasPrefix("week-end-") { continue }
+            parIdV[v.id] = v
         }
-        ventesAdmin = Self.sansDoubles(Array(parId.values))
+        ventesAdmin = Self.sansDoubles(Array(parIdV.values))
     }
 
     /// La même commande de l'admin lue sous deux noms de remorque (HUGO 07/12/2026 : tout compté en double au
@@ -336,7 +402,8 @@ final class BoiteNoire: ObservableObject {
     private func lignes<T: Decodable>(_ type: T.Type, prefixe: String, concours c: String, remorques: [String]) -> [T] {
         let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
         var r: [T] = []
-        for rem in remorques {
+        let tous = Set(remorques.flatMap { nomsReels[$0].map(Array.init) ?? [$0] })
+        for rem in tous {
             let d = EcrivainBoiteNoire.dossier(racine: racine, concours: c, remorque: rem)
             let fichiers = ((try? FileManager.default.contentsOfDirectory(at: d, includingPropertiesForKeys: nil)) ?? [])
                 .filter { $0.lastPathComponent.hasPrefix(prefixe) && $0.pathExtension == "jsonl" }
@@ -414,6 +481,8 @@ extension Etat {
         let d = UserDefaults.standard
         if let u = StandsUniFi.partages.udmIci?.nom, !u.isEmpty {
             if d.string(forKey: "derniereRemorque") != u { d.set(u, forKey: "derniereRemorque") }
+            // le nom de ce Mac et celui de son UDM = le même point de vente (HUGO 07/12/2026)
+            if let mac = Host.current().localizedName, !mac.isEmpty, mac != u { boiteNoire.noterAlias(mac, u) }
             let t = Date().timeIntervalSince1970
             if t - d.double(forKey: "derniereRemorqueVue") > 600 { d.set(t, forKey: "derniereRemorqueVue") }
             return u
@@ -427,7 +496,10 @@ extension Etat {
 
     /// Toutes les ventes de la boîte noire : packs Groom Pix (iCloud) + commandes de l'admin, rattachées au listing.
     var ventesNoires: [VenteNoire] {
-        StatsNoires.rattacher(archives.commandes.map(VenteNoire.depuis) + boiteNoire.ventesAdmin, listings: archives.listings)
+        let packs = archives.commandes.map(VenteNoire.depuis).map { v -> VenteNoire in
+            var v = v; v.remorque = boiteNoire.pointDeVente(v.remorque); return v
+        }
+        return StatsNoires.rattacher(packs + boiteNoire.ventesAdmin, listings: archives.listings)
     }
 
     /// Au démarrage : journal technique → boîte noire, état du stand toutes les 5 min, lecture de l'admin.
