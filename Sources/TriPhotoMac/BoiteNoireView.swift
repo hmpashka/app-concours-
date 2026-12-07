@@ -84,8 +84,16 @@ struct BoiteNoireView: View {
         return l.first { $0.id == concoursChoisi } ?? l.first { $0.id == etat.idConcours } ?? l.first
     }
 
+    /// La remorque choisie, seulement si ce concours en a (HUGO 07/12/2026 : écran à 0 € parce que la remorque
+    /// choisie, « MacBook Pro de HUGO », n'avait rien dans ce concours).
+    private var remorqueFiltre: String? {
+        guard let r = remorque else { return nil }
+        if vue == .concours, let c = concoursActuel, !c.remorques.contains(r) { return nil }
+        return r
+    }
+
     private func garder(_ v: VenteNoire) -> Bool {
-        if let r = remorque, v.remorque != r { return false }
+        if let r = remorqueFiltre, v.remorque != r { return false }
         if let j = jour, !Calendar.current.isDate(v.date, inSameDayAs: j) { return false }
         return true
     }
@@ -103,13 +111,13 @@ struct BoiteNoireView: View {
 
     private var evenementsFiltres: [EvenementNoir] {
         evenements.filter { e in
-            (remorque == nil || e.remorque == remorque) && (jour == nil || Calendar.current.isDate(e.date, inSameDayAs: jour!))
+            (remorqueFiltre == nil || boite.pointDeVente(e.remorque) == remorqueFiltre) && (jour == nil || Calendar.current.isDate(e.date, inSameDayAs: jour!))
         }
     }
 
     private var instantanesFiltres: [InstantaneNoir] {
         instantanes.filter { i in
-            (remorque == nil || i.remorque == remorque) && (jour == nil || Calendar.current.isDate(i.date, inSameDayAs: jour!))
+            (remorqueFiltre == nil || boite.pointDeVente(i.remorque) == remorqueFiltre) && (jour == nil || Calendar.current.isDate(i.date, inSameDayAs: jour!))
         }
     }
 
@@ -203,8 +211,8 @@ struct BoiteNoireView: View {
                 }
                 if vue != .liaisons {
                 titreSection("Remorque")
-                element("Toutes", choisi: remorque == nil) { remorque = nil }
-                ForEach(remorquesConnues, id: \.self) { r in element(r, choisi: remorque == r) { remorque = r } }
+                element("Toutes", choisi: remorqueFiltre == nil) { remorque = nil }
+                ForEach(remorquesConnues, id: \.self) { r in element(r, choisi: remorqueFiltre == r) { remorque = r } }
                 if vue == .concours, joursConcours.count > 1 {
                     titreSection("Jours")
                     element("Tout le concours", choisi: jour == nil) { jour = nil }
@@ -220,7 +228,9 @@ struct BoiteNoireView: View {
     }
 
     private var remorquesConnues: [String] {
-        Array(Set(toutesVentes.map(\.remorque).filter { !$0.isEmpty } + boite.concours.map(\.remorque))).sorted()
+        // dans un concours : seulement ses remorques (un seul point de vente → une seule ligne)
+        if vue == .concours, let c = concoursActuel, !c.remorques.isEmpty { return c.remorques }
+        return Array(Set(toutesVentes.map(\.remorque).filter { !$0.isEmpty } + boite.concours.map(\.remorque))).sorted()
     }
 
     // MARK: Vue « Concours »
@@ -272,7 +282,7 @@ struct BoiteNoireView: View {
     private func sousTitreConcours(_ c: LigneConcours) -> String {
         var m: [String] = []
         if let j = jour { m.append(j.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(Locale(identifier: "fr_FR")))) }
-        m.append(remorque ?? (c.remorques.isEmpty ? "toutes remorques" : c.remorques.joined(separator: " et ")))
+        m.append(remorqueFiltre ?? (c.remorques.isEmpty ? "toutes remorques" : c.remorques.joined(separator: " et ")))
         if let d = (instantanesFiltres.first?.date ?? evenementsFiltres.last?.date), let f = (instantanesFiltres.last?.date ?? evenementsFiltres.first?.date) {
             m.append("\(d.formatted(date: .omitted, time: .shortened)) → \(f.formatted(date: .omitted, time: .shortened))")
         }
