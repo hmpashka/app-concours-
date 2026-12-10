@@ -877,7 +877,16 @@ extension Memoire {
         var l: [P] = []
         for u in photos {
             guard let i = TraitementPhoto.infos(u), let prise = i.prise else { continue }
-            l.append(P(url: u, boitier: i.boitier, prise: prise, code: CodePassage.lire(i.copyright)?.texte ?? ""))
+            // Photos déjà passées dans l'app (dossier Lightroom) : le Copyright a pu être corrigé depuis (par une photo de
+            // code justement) ; le code d'ORIGINE du photographe est gardé dans Job Identifier. C'est lui qui compte.
+            var origine = ""
+            if let src = CGImageSourceCreateWithURL(u as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+               let pr = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+               let iptc = pr[kCGImagePropertyIPTCDictionary] as? [CFString: Any] {
+                origine = (iptc[kCGImagePropertyIPTCOriginalTransmissionReference] as? String) ?? ""
+            }
+            let code = CodePassage.lire(origine) ?? CodePassage.lire(i.copyright)
+            l.append(P(url: u, boitier: i.boitier, prise: prise, code: code?.texte ?? ""))
         }
         let det = DetecteurCode(memoire: memoire, cache: cache)
         det.relireMaintenant()
