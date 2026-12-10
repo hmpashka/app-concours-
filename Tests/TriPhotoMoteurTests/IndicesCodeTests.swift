@@ -80,9 +80,9 @@ final class IndicesCodeTests: XCTestCase {
     func testCodePasChangeSurLeBoitier() {
         var i = IndicesCode()
         i.memeCode = true
-        i.memoire = 0.85
-        XCTAssertFalse(i.estCode, "code pas changé : Mémoire à 90 % au moins")
-        i.memoire = 0.95
+        i.memoire = 0.08
+        XCTAssertFalse(i.estCode, "code pas changé : Mémoire à 15 % au moins")
+        i.memoire = 0.17
         XCTAssertTrue(i.estCode)
         i.codeLu = "#01_05"
         XCTAssertTrue(i.texte.contains("#01_05"))

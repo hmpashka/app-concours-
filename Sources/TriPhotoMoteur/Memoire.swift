@@ -692,8 +692,10 @@ public struct IndicesCode: Sendable, Equatable {
     /// Code proposé d'après un numéro lu dans la photo (panneau, têtière), quand le boîtier n'a pas été changé.
     public var codeLu = ""
 
-    /// Mémoire exigée pour une photo de code dont le code n'a pas changé.
-    public static let seuilMemeCode = 0.9
+    /// Mémoire exigée pour une photo de code dont le code n'a pas changé. Mesuré sur le concours du 06/12/2026
+    /// (4 062 photos au même code) : 4 060 sous 10 %, les 2 vraies photos de code à 17 et 18 %. Ce n'est qu'une
+    /// proposition dans « À valider » : une fausse alerte coûte un clic.
+    public static let seuilMemeCode = 0.15
 
     public init() {}
 
@@ -807,7 +809,7 @@ final class DetecteurCode {
     }
 
     /// Photo dont le code n'a PAS changé : seulement le vote de la Mémoire (une empreinte, quelques dizaines de ms).
-    /// Si elle est sûre (≥ 90 %), lecture des numéros dans la photo pour proposer un code. nil : Mémoire pas prête.
+    /// Si elle y croit assez (seuilMemeCode), lecture des numéros dans la photo pour proposer un code. nil : Mémoire pas prête.
     func regarderMemeCode(_ im: CGImage, url: URL?, code: CodePassage) -> IndicesCode? {
         relireSiBesoin()
         verrou.lock()

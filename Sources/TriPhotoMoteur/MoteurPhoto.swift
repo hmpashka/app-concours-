@@ -170,7 +170,7 @@ extension Moteur {
                               return d
                           }),
                           let ind = det.regarderMemeCode(im, url: url, code: code), ind.estCode {
-                    // Code PAS changé sur le boîtier (HUGO 10/12/2026) : la Mémoire, sûre à 90 % au moins, suffit pour
+                    // Code PAS changé sur le boîtier (HUGO 10/12/2026) : la Mémoire (seuil réglé sur le 06/12) suffit pour
                     // proposer la photo comme photo de code. HUGO choisit le bon code dans « À valider ».
                     estCode = true
                     fiche.confiance = ind.confiance
