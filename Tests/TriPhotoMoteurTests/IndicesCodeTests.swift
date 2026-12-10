@@ -77,6 +77,17 @@ final class IndicesCodeTests: XCTestCase {
         XCTAssertFalse(i.estCode, "suivie de photos au même code : photo normale")
     }
 
+    func testCodePasChangeSurLeBoitier() {
+        var i = IndicesCode()
+        i.memeCode = true
+        i.memoire = 0.85
+        XCTAssertFalse(i.estCode, "code pas changé : Mémoire à 90 % au moins")
+        i.memoire = 0.95
+        XCTAssertTrue(i.estCode)
+        i.codeLu = "#01_05"
+        XCTAssertTrue(i.texte.contains("#01_05"))
+    }
+
     func testTexteEnClair() {
         XCTAssertTrue(vide().texte.contains("code différent des photos d'avant"))
         XCTAssertTrue(vide().texte.contains("Mémoire pas encore prête"))

@@ -686,6 +686,14 @@ public struct IndicesCode: Sendable, Equatable {
     public var analyseVide = false
     /// Le numéro du dossard du code se lit dans l'image (panneau d'affichage, têtière).
     public var numeroLu = false
+    /// Même code que les photos d'avant : le photographe n'a pas changé le code de son boîtier (HUGO 10/12/2026).
+    /// La photo n'est alors proposée que si la Mémoire est sûre à `seuilMemeCode` au moins.
+    public var memeCode = false
+    /// Code proposé d'après un numéro lu dans la photo (panneau, têtière), quand le boîtier n'a pas été changé.
+    public var codeLu = ""
+
+    /// Mémoire exigée pour une photo de code dont le code n'a pas changé.
+    public static let seuilMemeCode = 0.9
 
     public init() {}
 
@@ -710,11 +718,13 @@ public struct IndicesCode: Sendable, Equatable {
     /// Proposée comme photo de code. Isolée APRÈS toujours exigée pour un numéro lu : la 1re photo d'un cavalier montre
     /// souvent son numéro (tapis, têtière), mais elle est suivie de beaucoup de photos au même code.
     public var estCode: Bool {
-        avantIsole && imageRepere && (apresIsole || (!numeroLu && (memoire ?? 0) >= 0.85))
+        if memeCode { return (memoire ?? 0) >= IndicesCode.seuilMemeCode }
+        return avantIsole && imageRepere && (apresIsole || (!numeroLu && (memoire ?? 0) >= 0.85))
     }
 
     /// Confiance affichée (0 à 100).
     public var confiance: Int {
+        if memeCode { return Int(((memoire ?? 0) * 80).rounded()) }
         var c = 0.0
         if let m = memoire { c = 0.5 * m } else { c = 0.25 }
         if numeroLu { c += 0.35 } else {
@@ -728,6 +738,12 @@ public struct IndicesCode: Sendable, Equatable {
     /// Les raisons, en clair, pour HUGO.
     public var texte: String {
         var l: [String] = []
+        if memeCode {
+            l.append("même code que les photos d'avant : code pas changé sur le boîtier ?")
+            if !codeLu.isEmpty { l.append("numéro lu dans la photo : \(codeLu)") }
+            if let m = memoire { l.append("Mémoire \(Int((m * 100).rounded())) %") }
+            return l.joined(separator: ", ")
+        }
         if avantIsole { l.append("code différent des photos d'avant") }
         l.append(apresMemeCode == 0 ? "aucune photo d'après avec ce code"
                  : "\(apresMemeCode) photo\(apresMemeCode > 1 ? "s" : "") d'après avec ce code")
@@ -788,6 +804,30 @@ final class DetecteurCode {
         relueLe = Date()
         versionLue = memoire.version
         verrou.unlock()
+    }
+
+    /// Photo dont le code n'a PAS changé : seulement le vote de la Mémoire (une empreinte, quelques dizaines de ms).
+    /// Si elle est sûre (≥ 90 %), lecture des numéros dans la photo pour proposer un code. nil : Mémoire pas prête.
+    func regarderMemeCode(_ im: CGImage, url: URL?, code: CodePassage) -> IndicesCode? {
+        relireSiBesoin()
+        verrou.lock()
+        let r = courante
+        verrou.unlock()
+        guard let r, let v = Reconnaissance.empreinte(im) else { return nil }
+        verrou.lock()
+        let m = r.ressemblanceCode(v)
+        verrou.unlock()
+        guard let m else { return nil }
+        var ind = IndicesCode()
+        ind.memeCode = true
+        ind.memoire = m
+        if m >= IndicesCode.seuilMemeCode, let url, let grande = Memoire.image(url, cote: 2048) {
+            // un seul numéro de 1 à 3 chiffres, différent du dossard actuel : c'est sans doute le bon dossard
+            let actuel = String(code.dossard.drop { $0 == "0" })
+            let n = DetecteurCode.numeros(grande).filter { $0.count <= 3 && $0 != actuel }
+            if n.count == 1, let d = n.first { ind.codeLu = CodePassage(epreuve: code.epreuve, dossard: d).texte }
+        }
+        return ind
     }
 
     /// Le regard sur l'image seulement (les indices d'avant / d'après sont remplis par le moteur). `url` et `code` :
@@ -895,8 +935,15 @@ extension Memoire {
             let g = groupe.sorted { $0.prise < $1.prise }
             for (k, p) in g.enumerated() where !p.code.isEmpty {
                 let avant = g[max(0, k - 3)..<k]
-                guard !avant.contains(where: { $0.code == p.code }) else { continue }
                 guard let im = Memoire.image(p.url, cote: 384) else { continue }
+                if avant.contains(where: { $0.code == p.code }) {
+                    // code pas changé sur le boîtier : la Mémoire seule (HUGO 10/12/2026)
+                    if let c = CodePassage.lire(p.code), c.special != .inconnu,
+                       let ind = det.regarderMemeCode(im, url: p.url, code: c), ind.estCode {
+                        res.append((p.url, p.code, ind))
+                    }
+                    continue
+                }
                 var ind = det.regarder(im, url: p.url, code: CodePassage.lire(p.code))
                 ind.avantIsole = true
                 let apres = g[(k + 1)..<min(g.count, k + 1 + IndicesCode.apresAttendues)]

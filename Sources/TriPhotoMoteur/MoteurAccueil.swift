@@ -135,7 +135,7 @@ extension Moteur {
             }
             ordre.append(pc.serie)
             series[pc.serie] = SerieAValider(id: pc.serie, genre: .photoCode, boitier: pc.boitier, photos: avant, photoCode: pc,
-                                             code: "", proposition: pc.code, raison: pc.raison, confiance: coches.isEmpty ? 60 : 90,
+                                             code: "", proposition: pc.proposition.isEmpty ? pc.code : pc.proposition, raison: pc.raison, confiance: coches.isEmpty ? 60 : 90,
                                              preselection: coches)
         }
         r.series = ordre.compactMap { series[$0] }

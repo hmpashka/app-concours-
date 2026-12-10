@@ -356,6 +356,7 @@ extension Moteur {
             // contre-exemple pour la Mémoire : une vraie photo (avant qu'elle reparte dans le tri et change de place)
             self.apprendre(f, categorie: "bonne")
             f.marquer(Moteur.pasPhotoCode)
+            f.proposition = ""
             f.serie = ""
             self.remettreEnReception(&f, config: c)
             f.etat = .recue

@@ -161,6 +161,22 @@ extension Moteur {
                         }
                     }
                     file.sync { regardsCode[chemin] = nil }
+                } else if let det = file.sync(execute: { () -> DetecteurCode? in
+                              if let d = detecteurCode { return d }
+                              guard let m = c.memoire else { return nil }
+                              let d = DetecteurCode(memoire: m, cache: c.journal.deletingLastPathComponent()
+                                  .appendingPathComponent("Empreintes", isDirectory: true))
+                              detecteurCode = d
+                              return d
+                          }),
+                          let ind = det.regarderMemeCode(im, url: url, code: code), ind.estCode {
+                    // Code PAS changé sur le boîtier (HUGO 10/12/2026) : la Mémoire, sûre à 90 % au moins, suffit pour
+                    // proposer la photo comme photo de code. HUGO choisit le bon code dans « À valider ».
+                    estCode = true
+                    fiche.confiance = ind.confiance
+                    fiche.proposition = ind.codeLu
+                    fiche.noter("photo de code ?", ind.texte)
+                    raisonCode = ind.texte
                 }
             }
             if estCode {
