@@ -319,7 +319,7 @@ struct AValiderView: View {
                 moteur.utiliserPhotoCode(pc, pour: Array(selection))
             } else {
                 moteur.appliquer(code: c.texte, a: Array(selection), qui: "photo de code")
-                moteur.utiliserPhotoCode(pc, pour: [])
+                moteur.utiliserPhotoCode(pc, pour: [], apprendre: true)
             }
         } else {
             moteur.appliquer(code: c.texte, a: Array(selection), qui: s.genre == .rush ? "rush repris" : "chrono")

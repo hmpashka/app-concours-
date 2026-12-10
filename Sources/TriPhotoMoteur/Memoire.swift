@@ -891,6 +891,13 @@ final class DetecteurCode {
     static let motsSujet = ["horse", "equine", "equestrian", "rodeo", "jockey", "people", "person", "adult", "child", "rider"]
     static let motsVide = ["sky", "cloud", "ceiling", "roof", "rafter", "lamp", "chandelier", "spotlight", "light"]
 
+    /// L'étiquette parle de ciel ou de plafond : mots ENTIERS (« light » ne doit pas prendre « sunlight » ou
+    /// « daylight »), sauf « cloud » qui prend aussi « clouds » / « cloudy ».
+    static func estVide(_ etiquette: String) -> Bool {
+        let mots = etiquette.lowercased().split { !$0.isLetter }.map(String.init)
+        return mots.contains { m in motsVide.contains(m) || m.hasPrefix("cloud") }
+    }
+
     /// Étiquettes d'Apple (classement d'image + personnes) : cheval/cavalier, ciel/plafond. Une seule passe Vision.
     static func etiquettes(_ im: CGImage) -> (sujet: Double, vide: Double, humain: Bool) {
         let classe = VNClassifyImageRequest()
@@ -905,7 +912,7 @@ final class DetecteurCode {
             let id = o.identifier.lowercased()
             let x = Double(o.confidence)
             if motsSujet.contains(where: { id.contains($0) }) { sujet = max(sujet, x) }
-            if motsVide.contains(where: { id.contains($0) }) { vide = max(vide, x) }
+            if estVide(id) { vide = max(vide, x) }
         }
         let humain = (humains.results ?? []).contains { $0.confidence > 0.5 }
         return (sujet, vide, humain)

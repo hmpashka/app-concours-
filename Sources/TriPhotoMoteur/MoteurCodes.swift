@@ -337,12 +337,15 @@ extension Moteur {
 
     /// Photo de code utilisée : son code est appliqué aux photos choisies, et elle sort de « À valider ».
     /// Elle-même n'est jamais envoyée (elle reste dans « _Photos de code » de la réception).
-    public func utiliserPhotoCode(_ photoCode: FichePhoto, pour ids: [Int64]) {
+    /// `apprendre` : la photo a bien servi de photo de code (par défaut : si elle recode des photos). Vrai aussi quand
+    /// HUGO a tapé un autre code que celui du boîtier (le code est alors appliqué à part).
+    public func utiliserPhotoCode(_ photoCode: FichePhoto, pour ids: [Int64], apprendre: Bool? = nil) {
         if !ids.isEmpty { appliquer(code: photoCode.code, a: ids, qui: "photo de code") }
+        let aApprendre = apprendre ?? !ids.isEmpty
         file.async { [weak self] in
             guard let j = self?.journal, var f = j.fiche(id: photoCode.id) else { return }
             // La Mémoire apprend toute seule (HUGO 06/12/2026) : une photo de code utilisée devient un exemple « code ».
-            if !ids.isEmpty { self?.apprendre(f, categorie: "code") }
+            if aApprendre, f.etat == .photoCode, !f.serie.isEmpty { self?.apprendre(f, categorie: "code") }
             f.serie = ""
             f.noter("HUGO", ids.isEmpty ? "photo de code ignorée" : "photo de code appliquée à \(ids.count) photos")
             j.mettreAJour(f)

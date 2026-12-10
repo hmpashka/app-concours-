@@ -88,6 +88,15 @@ final class IndicesCodeTests: XCTestCase {
         XCTAssertTrue(i.texte.contains("#01_05"))
     }
 
+    func testEtiquettesCielEnMotsEntiers() {
+        XCTAssertTrue(DetecteurCode.estVide("sky"))
+        XCTAssertTrue(DetecteurCode.estVide("cloudy"))
+        XCTAssertTrue(DetecteurCode.estVide("ceiling"))
+        XCTAssertFalse(DetecteurCode.estVide("sunlight"))
+        XCTAssertFalse(DetecteurCode.estVide("daylight"))
+        XCTAssertFalse(DetecteurCode.estVide("skyscraper"))
+    }
+
     func testTexteEnClair() {
         XCTAssertTrue(vide().texte.contains("code différent des photos d'avant"))
         XCTAssertTrue(vide().texte.contains("Mémoire pas encore prête"))
