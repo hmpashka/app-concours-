@@ -2,6 +2,7 @@ import Accelerate
 import CoreGraphics
 import Foundation
 import ImageIO
+import TriPhotoCommun
 import UniformTypeIdentifiers
 import Vision
 
@@ -18,7 +19,7 @@ public struct CategorieMemoire: Identifiable, Hashable, Sendable {
     public var verticales = 0
     public var horizontales: Int { exemples - verticales }
     /// Prête dans un sens au moins.
-    public var prete: Bool { cle == "sol" ? exemples >= Memoire.minimumExemples : (horizontales >= Memoire.minimumExemples || verticales >= Memoire.minimumExemples) }
+    public var prete: Bool { Reconnaissance.sansSens.contains(cle) ? exemples >= Memoire.minimumExemples : (horizontales >= Memoire.minimumExemples || verticales >= Memoire.minimumExemples) }
 }
 
 /// Un exemple : une petite vignette (360 px) dans le dossier de sa catégorie.
@@ -160,14 +161,23 @@ public final class Memoire: @unchecked Sendable {
     /// Ajoute un exemple : vignette de 360 px fabriquée depuis la photo (l'original n'est que lu).
     @discardableResult
     public func ajouter(photo: URL, categorie: String, nom: String? = nil) throws -> URL {
-        let fm = FileManager.default
-        let d = dossier.appendingPathComponent(categorie, isDirectory: true)
-        try fm.createDirectory(at: d, withIntermediateDirectories: true)
-        let cible = d.appendingPathComponent(nom ?? Memoire.nomExemple(photo: photo.lastPathComponent))
-        if fm.fileExists(atPath: cible.path) { return cible }
+        let cible = dossier.appendingPathComponent(categorie, isDirectory: true)
+            .appendingPathComponent(nom ?? Memoire.nomExemple(photo: photo.lastPathComponent))
+        if FileManager.default.fileExists(atPath: cible.path) { return cible }
         guard let im = Memoire.image(photo, cote: Memoire.cote) else {
             throw NSError(domain: "Memoire", code: 1, userInfo: [NSLocalizedDescriptionKey: "Photo illisible : \(photo.lastPathComponent)"])
         }
+        return try ajouter(image: im, categorie: categorie, nom: cible.lastPathComponent)
+    }
+
+    /// Ajoute un exemple depuis une image déjà réduite (vignette de 360 px).
+    @discardableResult
+    public func ajouter(image im: CGImage, categorie: String, nom: String) throws -> URL {
+        let fm = FileManager.default
+        let d = dossier.appendingPathComponent(categorie, isDirectory: true)
+        try fm.createDirectory(at: d, withIntermediateDirectories: true)
+        let cible = d.appendingPathComponent(nom)
+        if fm.fileExists(atPath: cible.path) { return cible }
         let tmp = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".jpg")
         guard let dest = CGImageDestinationCreateWithURL(tmp as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else {
             throw NSError(domain: "Memoire", code: 2, userInfo: [NSLocalizedDescriptionKey: "Vignette impossible"])
@@ -395,8 +405,9 @@ extension Memoire {
 /// dans ce sens. Seule exception : le SOL (appareil pointé vers le bas, le sens enregistré par le boîtier ne veut
 /// rien dire) apprend avec les deux sens réunis, pour que la photo d'avant, verticale ou non, soit bien signalée.
 final class Reconnaissance {
-    /// Catégories qui ignorent le sens de la photo.
-    static let sansSens: Set<String> = ["sol"]
+    /// Catégories qui ignorent le sens de la photo : le SOL (appareil pointé vers le bas) et le CODE (appareil pointé
+    /// vers le ciel ou le plafond, HUGO 06/12/2026) : dans les deux cas, le sens noté par le boîtier ne veut rien dire.
+    static let sansSens: Set<String> = ["sol", "code"]
 
     private let memoire: Memoire
     private let cache: URL
@@ -551,6 +562,31 @@ final class Reconnaissance {
         r.enPlus.sort()
         return r
     }
+
+    /// Ressemblance aux photos de code (0 à 1), vote ÉQUILIBRÉ (HUGO 06/12/2026) : les 5 exemples « code » les plus
+    /// proches face aux 5 exemples les plus proches de toutes les autres catégories, quel que soit le sens. Les 5 plus
+    /// proches de ces 10 votent. (Le vote ordinaire prenait les 7 plus proches de tous : les « bonne », bien plus
+    /// nombreuses, gagnaient presque toujours.) nil tant que « code » n'a pas ses 20 exemples.
+    func ressemblanceCode(_ v: [Float]) -> Double? {
+        let nCode = comptes[false]?["code"] ?? 0
+        let nAutres = exemples.filter { $0.cle != "code" }.count
+        guard nCode >= Memoire.minimumExemples, nAutres >= Memoire.minimumExemples else { return nil }
+        var code: [Float] = [], autres: [Float] = []
+        for e in exemples where e.v.count == v.count {
+            var x: Float = 0
+            vDSP_distancesq(v, 1, e.v, 1, &x, vDSP_Length(v.count))
+            if e.cle == "code" { code.append(x.squareRoot()) } else { autres.append(x.squareRoot()) }
+        }
+        let proches = (code.sorted().prefix(5).map { (true, $0) } + autres.sorted().prefix(5).map { (false, $0) })
+            .sorted { $0.1 < $1.1 }.prefix(5)
+        var pc = 0.0, t = 0.0
+        for (estCode, d) in proches {
+            let w = 1 / Double(max(d, 0.001))
+            t += w
+            if estCode { pc += w }
+        }
+        return t > 0 ? pc / t : nil
+    }
 }
 
 extension Memoire {
@@ -625,25 +661,122 @@ extension Memoire {
 }
 
 
-/// Photos de code reconnues par la Mémoire (HUGO 06/12/2026), comme les photos du sol : plus d'analyse « ciel ou
-/// plafond vide » (elle se trompait dans les manèges). Tant que la catégorie « code » n'a pas ses 20 exemples,
-/// aucune photo n'est mise de côté comme photo de code. Utilisable par plusieurs photos à la fois : la mémoire est
-/// relue en arrière-plan (toutes les 2 minutes au plus), jamais pendant le tri d'une photo.
+
+/// Les indices qui font une photo de code (refonte HUGO 06/12/2026). Une photo de code, c'est le photographe qui vient
+/// de changer le code de son boîtier et qui fait UNE photo repère : elle est ISOLÉE (aucune des photos d'avant du
+/// même boîtier n'a son code, très peu de photos d'après l'ont). Le repère peut être (HUGO 07/12/2026) : l'appareil
+/// pointé vers le ciel ou le plafond (image VIDE, ni cheval ni cavalier), le panneau d'affichage, ou le numéro sur
+/// la têtière du cheval (le NUMÉRO DU DOSSARD se lit dans l'image ; le cheval peut alors être dans la photo). Le regard sur l'image combine la Mémoire (catégorie « code »), les étiquettes d'Apple (Vision) et
+/// l'ancienne analyse « ciel ou plafond uniforme ». Rien n'est décidé ici : la photo est seulement PROPOSÉE dans
+/// « À valider », et aucun code n'est changé sans HUGO.
+public struct IndicesCode: Sendable, Equatable {
+    /// Aucune des photos d'avant du même boîtier n'a le même code (obligatoire).
+    public var avantIsole = false
+    /// Photos d'après du même boîtier déjà arrivées, et parmi elles celles qui ont le même code.
+    public var apresVues = 0
+    public var apresMemeCode = 0
+    /// Vote de la Mémoire (0 à 1), nil tant que « code » n'a pas ses 20 exemples.
+    public var memoire: Double?
+    /// Cheval ou cavalier vu par Apple (0 à 1), personne repérée.
+    public var sujet = 0.0
+    public var humain = false
+    /// Ciel, nuages, plafond, toit, lampes vus par Apple (0 à 1).
+    public var cielPlafond = 0.0
+    /// Ancienne analyse : image presque uniforme, bleue ou grise et claire.
+    public var analyseVide = false
+    /// Le numéro du dossard du code se lit dans l'image (panneau d'affichage, têtière).
+    public var numeroLu = false
+    /// Même code que les photos d'avant : le photographe n'a pas changé le code de son boîtier (HUGO 10/12/2026).
+    /// La photo n'est alors proposée que si la Mémoire est sûre à `seuilMemeCode` au moins.
+    public var memeCode = false
+    /// Code proposé d'après un numéro lu dans la photo (panneau, têtière), quand le boîtier n'a pas été changé.
+    public var codeLu = ""
+
+    /// Mémoire exigée pour une photo de code dont le code n'a pas changé. Mesuré sur le concours du 06/12/2026
+    /// (4 062 photos au même code) : 4 060 sous 10 %, les 2 vraies photos de code à 17 et 18 %. Ce n'est qu'une
+    /// proposition dans « À valider » : une fausse alerte coûte un clic.
+    public static let seuilMemeCode = 0.15
+
+    public init() {}
+
+    /// Photos d'après à attendre (au plus) avant de décider.
+    public static let apresAttendues = 5
+    /// Au-delà de ce nombre de photos d'après au même code, la photo n'est plus « isolée ».
+    public static let apresMaxi = 2
+
+    /// L'image a l'air vide (ciel, plafond), d'après la Mémoire et les autres regards.
+    public var imageVide: Bool {
+        if let m = memoire, m >= 0.7 { return true }          // la Mémoire est sûre d'elle
+        if let m = memoire, m < 0.2 { return false }          // la Mémoire dit clairement non
+        let sansSujet = sujet < 0.3 && !humain
+        return sansSujet && (cielPlafond >= 0.3 || analyseVide || (memoire ?? 0) >= 0.5)
+    }
+
+    public var apresIsole: Bool { apresMemeCode <= IndicesCode.apresMaxi }
+
+    /// L'image ressemble à une photo repère : vide (ciel, plafond) ou numéro du dossard lisible.
+    public var imageRepere: Bool { imageVide || numeroLu || (memoire ?? 0) >= 0.7 }
+
+    /// Proposée comme photo de code. Isolée APRÈS toujours exigée pour un numéro lu : la 1re photo d'un cavalier montre
+    /// souvent son numéro (tapis, têtière), mais elle est suivie de beaucoup de photos au même code.
+    public var estCode: Bool {
+        if memeCode { return (memoire ?? 0) >= IndicesCode.seuilMemeCode }
+        return avantIsole && imageRepere && (apresIsole || (!numeroLu && (memoire ?? 0) >= 0.85))
+    }
+
+    /// Confiance affichée (0 à 100).
+    public var confiance: Int {
+        if memeCode { return Int(((memoire ?? 0) * 80).rounded()) }
+        var c = 0.0
+        if let m = memoire { c = 0.5 * m } else { c = 0.25 }
+        if numeroLu { c += 0.35 } else {
+            if sujet < 0.3 && !humain { c += 0.2 }
+            if cielPlafond >= 0.3 || analyseVide { c += 0.15 }
+        }
+        if apresIsole { c += 0.15 }
+        return Int((min(c, 1) * 100).rounded())
+    }
+
+    /// Les raisons, en clair, pour HUGO.
+    public var texte: String {
+        var l: [String] = []
+        if memeCode {
+            l.append("même code que les photos d'avant : code pas changé sur le boîtier ?")
+            if !codeLu.isEmpty { l.append("numéro lu dans la photo : \(codeLu)") }
+            if let m = memoire { l.append("Mémoire \(Int((m * 100).rounded())) %") }
+            return l.joined(separator: ", ")
+        }
+        if avantIsole { l.append("code différent des photos d'avant") }
+        l.append(apresMemeCode == 0 ? "aucune photo d'après avec ce code"
+                 : "\(apresMemeCode) photo\(apresMemeCode > 1 ? "s" : "") d'après avec ce code")
+        if numeroLu { l.append("numéro du dossard lu dans la photo") }
+        if sujet < 0.3 && !humain { l.append("ni cheval ni cavalier") }
+        if cielPlafond >= 0.3 { l.append("ciel ou plafond") } else if analyseVide { l.append("image presque unie") }
+        if let m = memoire { l.append("Mémoire \(Int((m * 100).rounded())) %") } else { l.append("Mémoire pas encore prête") }
+        return l.joined(separator: ", ")
+    }
+}
+
+/// Regard sur l'image d'une photo de code possible. Utilisable par plusieurs photos à la fois : la mémoire est relue
+/// en arrière-plan (toutes les 2 minutes au plus), jamais pendant le tri d'une photo. Seules les photos dont le code
+/// change par rapport à la photo d'avant du même boîtier sont regardées : c'est rare, donc ça ne charge pas le Mac.
 final class DetecteurCode {
-    private let memoire: Memoire
+    private let memoire: Memoire?
     private let cache: URL
     private let verrou = NSLock()
     private var courante: Reconnaissance?
     private var relueLe = Date.distantPast
     private var enLecture = false
+    private var versionLue = -1
     private static let fileLecture = DispatchQueue(label: "tri-photo.detecteur-code", qos: .utility)
 
-    init(memoire: Memoire, cache: URL) {
+    init(memoire: Memoire?, cache: URL) {
         self.memoire = memoire
         self.cache = cache
     }
 
     private func relireSiBesoin() {
+        guard let memoire else { return }
         verrou.lock()
         let faut = !enLecture && (courante == nil || Date().timeIntervalSince(relueLe) > 120
                                   || memoire.version != versionLue)
@@ -652,30 +785,190 @@ final class DetecteurCode {
         guard faut else { return }
         DetecteurCode.fileLecture.async { [weak self] in
             guard let self else { return }
-            let r = Reconnaissance(memoire: self.memoire, cache: self.cache)
+            let version = memoire.version          // lue AVANT : un ajout pendant la lecture sera relu la fois suivante
+            let r = Reconnaissance(memoire: memoire, cache: self.cache)
             r.actualiser(forcer: true)
             self.verrou.lock()
             self.courante = r
             self.relueLe = Date()
-            self.versionLue = self.memoire.version
+            self.versionLue = version
             self.enLecture = false
             self.verrou.unlock()
         }
     }
-    private var versionLue = -1
 
-    /// nil : la mémoire n'est pas encore prête pour les photos de code (rien n'est décidé).
-    func reconnaitre(_ im: CGImage) -> (code: Bool, confiance: Int)? {
+    /// Pour l'essai : relit la mémoire tout de suite (sans attendre l'arrière-plan).
+    func relireMaintenant() {
+        guard let memoire else { return }
+        let version = memoire.version
+        let r = Reconnaissance(memoire: memoire, cache: cache)
+        r.actualiser(forcer: true)
+        verrou.lock()
+        courante = r
+        relueLe = Date()
+        versionLue = version
+        verrou.unlock()
+    }
+
+    /// Photo dont le code n'a PAS changé : seulement le vote de la Mémoire (une empreinte, quelques dizaines de ms).
+    /// Si elle y croit assez (seuilMemeCode), lecture des numéros dans la photo pour proposer un code. nil : Mémoire pas prête.
+    func regarderMemeCode(_ im: CGImage, url: URL?, code: CodePassage) -> IndicesCode? {
         relireSiBesoin()
-        let vertical = Reconnaissance.vertical(im)
         verrou.lock()
         let r = courante
-        let prete = r?.pretePour("code", vertical: vertical) ?? false
         verrou.unlock()
-        guard prete, let r, let v = Reconnaissance.empreinte(im) else { return nil }
+        guard let r, let v = Reconnaissance.empreinte(im) else { return nil }
         verrou.lock()
-        let res = r.reconnaitre(v, vertical: vertical)
+        let m = r.ressemblanceCode(v)
         verrou.unlock()
-        return (res.scene == "code", res.confiance)
+        guard let m else { return nil }
+        var ind = IndicesCode()
+        ind.memeCode = true
+        ind.memoire = m
+        if m >= IndicesCode.seuilMemeCode, let url, let grande = Memoire.image(url, cote: 2048) {
+            // un seul numéro de 1 à 3 chiffres, différent du dossard actuel : c'est sans doute le bon dossard
+            let actuel = String(code.dossard.drop { $0 == "0" })
+            let n = DetecteurCode.numeros(grande).filter { $0.count <= 3 && $0 != actuel }
+            if n.count == 1, let d = n.first { ind.codeLu = CodePassage(epreuve: code.epreuve, dossard: d).texte }
+        }
+        return ind
+    }
+
+    /// Le regard sur l'image seulement (les indices d'avant / d'après sont remplis par le moteur). `url` et `code` :
+    /// pour lire le numéro du dossard dans la photo (panneau d'affichage, têtière), sur une image plus grande.
+    func regarder(_ im: CGImage, url: URL?, code: CodePassage?) -> IndicesCode {
+        relireSiBesoin()
+        var ind = IndicesCode()
+        verrou.lock()
+        let r = courante
+        verrou.unlock()
+        if let r, let v = Reconnaissance.empreinte(im) {
+            verrou.lock()
+            ind.memoire = r.ressemblanceCode(v)
+            verrou.unlock()
+        }
+        let e = DetecteurCode.etiquettes(im)
+        ind.sujet = e.sujet
+        ind.humain = e.humain
+        ind.cielPlafond = e.vide
+        ind.analyseVide = Analyse.analyser(im)?.scene == .code
+        if let url, let code, let grande = Memoire.image(url, cote: 2048) {
+            ind.numeroLu = DetecteurCode.numeros(grande).contains(String(code.dossard.drop { $0 == "0" }))
+        }
+        return ind
+    }
+
+    /// Nombres lus dans l'image (lecture de texte d'Apple), sans les zéros de tête. Quelques dixièmes de seconde :
+    /// seulement pour les photos dont le code change.
+    static func numeros(_ im: CGImage) -> Set<String> {
+        let r = VNRecognizeTextRequest()
+        r.recognitionLevel = .accurate
+        r.usesLanguageCorrection = false
+        r.minimumTextHeight = 0.02
+        do {
+            try VNImageRequestHandler(cgImage: im, options: [:]).perform([r])
+        } catch {
+            return []
+        }
+        var l = Set<String>()
+        for o in r.results ?? [] {
+            for t in o.topCandidates(3) {
+                // chaque suite de chiffres, isolée (« 45 », « N°45 », « 45 · DUPONT »)
+                var courant = ""
+                for ch in t.string + " " {
+                    if ch.isASCII && ch.isNumber { courant.append(ch) } else {
+                        let n = String(courant.drop { $0 == "0" })
+                        if !n.isEmpty && n.count <= 4 { l.insert(n) }
+                        courant = ""
+                    }
+                }
+            }
+        }
+        return l
+    }
+
+    // Mots cherchés dans les étiquettes d'Apple (on ne garde que ceux qui existent sur ce Mac).
+    static let motsSujet = ["horse", "equine", "equestrian", "rodeo", "jockey", "people", "person", "adult", "child", "rider"]
+    static let motsVide = ["sky", "cloud", "ceiling", "roof", "rafter", "lamp", "chandelier", "spotlight", "light"]
+
+    /// L'étiquette parle de ciel ou de plafond : mots ENTIERS (« light » ne doit pas prendre « sunlight » ou
+    /// « daylight »), sauf « cloud » qui prend aussi « clouds » / « cloudy ».
+    /// Cheval ou personne : mots entiers aussi (« personal » ne compte pas), pluriel en « s » accepté.
+    static func estSujet(_ etiquette: String) -> Bool {
+        let mots = etiquette.lowercased().split { !$0.isLetter }.map(String.init)
+        return mots.contains { m in motsSujet.contains(m) || (m.hasSuffix("s") && motsSujet.contains(String(m.dropLast()))) }
+    }
+
+    static func estVide(_ etiquette: String) -> Bool {
+        let mots = etiquette.lowercased().split { !$0.isLetter }.map(String.init)
+        return mots.contains { m in motsVide.contains(m) || m.hasPrefix("cloud") }
+    }
+
+    /// Étiquettes d'Apple (classement d'image + personnes) : cheval/cavalier, ciel/plafond. Une seule passe Vision.
+    static func etiquettes(_ im: CGImage) -> (sujet: Double, vide: Double, humain: Bool) {
+        let classe = VNClassifyImageRequest()
+        let humains = VNDetectHumanRectanglesRequest()
+        do {
+            try VNImageRequestHandler(cgImage: im, options: [:]).perform([classe, humains])
+        } catch {
+            return (0, 0, false)
+        }
+        var sujet = 0.0, vide = 0.0
+        for o in classe.results ?? [] {
+            let id = o.identifier.lowercased()
+            let x = Double(o.confidence)
+            if estSujet(id) { sujet = max(sujet, x) }
+            if estVide(id) { vide = max(vide, x) }
+        }
+        let humain = (humains.results ?? []).contains { $0.confidence > 0.5 }
+        return (sujet, vide, humain)
+    }
+}
+
+extension Memoire {
+    /// Essai sans l'app (essai-moteur --codes) : rejoue la détection des photos de code sur un dossier de photos d'un
+    /// concours (codes lus dans le Copyright, boîtier et heure dans l'EXIF). Rien n'est modifié. Renvoie une ligne
+    /// par photo regardée (celles dont le code change par rapport à la photo d'avant du même boîtier).
+    public static func essaiCodes(_ photos: [URL], memoire: Memoire?, cache: URL) -> [(url: URL, code: String, indices: IndicesCode)] {
+        struct P { let url: URL; let boitier: String; let prise: Date; let code: String }
+        var l: [P] = []
+        for u in photos {
+            guard let i = TraitementPhoto.infos(u), let prise = i.prise else { continue }
+            // Photos déjà passées dans l'app (dossier Lightroom) : le Copyright a pu être corrigé depuis (par une photo de
+            // code justement) ; le code d'ORIGINE du photographe est gardé dans Job Identifier. C'est lui qui compte.
+            var origine = ""
+            if let src = CGImageSourceCreateWithURL(u as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+               let pr = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+               let iptc = pr[kCGImagePropertyIPTCDictionary] as? [CFString: Any] {
+                origine = (iptc[kCGImagePropertyIPTCOriginalTransmissionReference] as? String) ?? ""
+            }
+            let code = CodePassage.lire(origine) ?? CodePassage.lire(i.copyright)
+            l.append(P(url: u, boitier: i.boitier, prise: prise, code: code?.texte ?? ""))
+        }
+        let det = DetecteurCode(memoire: memoire, cache: cache)
+        det.relireMaintenant()
+        var res: [(url: URL, code: String, indices: IndicesCode)] = []
+        for (_, groupe) in Dictionary(grouping: l, by: \.boitier) {
+            let g = groupe.sorted { $0.prise < $1.prise }
+            for (k, p) in g.enumerated() where !p.code.isEmpty {
+                let avant = g[max(0, k - 3)..<k]
+                guard let im = Memoire.image(p.url, cote: 384) else { continue }
+                if avant.contains(where: { $0.code == p.code }) {
+                    // code pas changé sur le boîtier : la Mémoire seule (HUGO 10/12/2026)
+                    if let c = CodePassage.lire(p.code), c.special != .inconnu,
+                       let ind = det.regarderMemeCode(im, url: p.url, code: c), ind.estCode {
+                        res.append((p.url, p.code, ind))
+                    }
+                    continue
+                }
+                var ind = det.regarder(im, url: p.url, code: CodePassage.lire(p.code))
+                ind.avantIsole = true
+                let apres = g[(k + 1)..<min(g.count, k + 1 + IndicesCode.apresAttendues)]
+                ind.apresVues = apres.count
+                ind.apresMemeCode = apres.filter { $0.code == p.code }.count
+                res.append((p.url, p.code, ind))
+            }
+        }
+        return res.sorted { $0.url.lastPathComponent < $1.url.lastPathComponent }
     }
 }

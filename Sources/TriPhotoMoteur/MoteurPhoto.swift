@@ -105,18 +105,82 @@ extension Moteur {
                 // « code » d'après l'analyse : plus utilisé (photos de code = mémoire seulement, 06/12/2026)
                 fiche.scene = a.scene == .code ? "" : a.scene.rawValue
             }
-            // Photo de code : reconnue par la MÉMOIRE (catégorie « code », HUGO 06/12/2026), plus par l'analyse
-            // « ciel ou plafond vide » qui se trompait dans les manèges. Mémoire pas prête : jamais de photo de code.
+            // Photo de code (refonte HUGO 06/12/2026) : un FAISCEAU D'INDICES au lieu du seul regard de la Mémoire.
+            // 1) son code est différent des photos d'avant du même boîtier (obligatoire, et seules ces photos-là sont
+            //    regardées : c'est rare, donc ça ne charge pas le Mac) ; 2) l'image est un repère : vide (Mémoire, ni
+            //    cheval ni cavalier, ciel ou plafond) ou numéro du dossard lisible (panneau, têtière, HUGO 07/12) ; 3) très peu de photos d'après ont son code : on attend quelques photos du
+            //    même boîtier (2 minutes au plus) avant de décider. Ce n'est qu'une proposition dans « À valider ».
             var estCode = false
-            if fiche.codeFinal.isEmpty, !fiche.a(Moteur.pasPhotoCode), codePhotographe != nil, let im = apercu {
-                let det: DetecteurCode? = file.sync {
-                    if detecteurCode == nil, let m = c.memoire {
-                        detecteurCode = DetecteurCode(memoire: m, cache: c.journal.deletingLastPathComponent()
-                            .appendingPathComponent("Empreintes", isDirectory: true))
+            var raisonCode = ""
+            if fiche.codeFinal.isEmpty, !fiche.a(Moteur.pasPhotoCode), let code = codePhotographe, code.special != .inconnu,
+               let im = apercu, let prise = fiche.prise {
+                let b = fiche.boitier
+                let avant = file.sync { journal?.precedentes(boitier: b, avant: prise, n: 3, avecPhotosCode: true) ?? [] }
+                let avantIsole = !avant.contains { CodePassage.lire($0.code) == code }
+                // clé du regard déjà fait : chemin + date du fichier (une photo renvoyée sous le même nom est regardée à neuf)
+                let modif = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+                let cleRegard = chemin + "|" + String(modif?.timeIntervalSince1970 ?? 0)
+                if avantIsole {
+                    let deja: IndicesCode? = file.sync { regardsCode[cleRegard] }
+                    var ind: IndicesCode
+                    if let deja {
+                        ind = deja
+                    } else {
+                        let det: DetecteurCode = file.sync {
+                            if let d = detecteurCode { return d }
+                            let d = DetecteurCode(memoire: c.memoire, cache: c.journal.deletingLastPathComponent()
+                                .appendingPathComponent("Empreintes", isDirectory: true))
+                            detecteurCode = d
+                            return d
+                        }
+                        ind = det.regarder(im, url: url, code: code)
+                        ind.avantIsole = true
+                        let r = ind
+                        file.sync { regardsCode[cleRegard] = r }
                     }
-                    return detecteurCode
+                    if ind.imageRepere {
+                        let apres = file.sync { journal?.suivantes(boitier: b, apres: prise, n: IndicesCode.apresAttendues) ?? [] }
+                        ind.apresVues = apres.count
+                        ind.apresMemeCode = apres.filter { CodePassage.lire($0.code) == code }.count
+                        let attendu = Date().timeIntervalSince(fiche.recue)
+                        // pas encore assez de photos d'après pour savoir si elle est isolée : on attend un peu
+                        if apres.count < IndicesCode.apresAttendues, ind.apresIsole, attendu < 120 {
+                            let f = fiche
+                            file.sync {
+                                journal?.mettreAJour(f)
+                                enCours.remove(chemin)
+                                tailles[chemin] = nil
+                                vuesEnAttente[chemin] = nil
+                                if enAttenteChrono[chemin] == nil { enAttenteChrono[chemin] = Date() }
+                                reessayerApres[chemin] = Date().addingTimeInterval(8)
+                            }
+                            return
+                        }
+                        if ind.estCode {
+                            estCode = true
+                            fiche.confiance = ind.confiance
+                            fiche.noter("photo de code ?", ind.texte)
+                            raisonCode = ind.texte
+                        }
+                    }
+                    file.sync { regardsCode[cleRegard] = nil }
+                } else if let det = file.sync(execute: { () -> DetecteurCode? in
+                              if let d = detecteurCode { return d }
+                              guard let m = c.memoire else { return nil }
+                              let d = DetecteurCode(memoire: m, cache: c.journal.deletingLastPathComponent()
+                                  .appendingPathComponent("Empreintes", isDirectory: true))
+                              detecteurCode = d
+                              return d
+                          }),
+                          let ind = det.regarderMemeCode(im, url: url, code: code), ind.estCode {
+                    // Code PAS changé sur le boîtier (HUGO 10/12/2026) : la Mémoire (seuil réglé sur le 06/12) suffit pour
+                    // proposer la photo comme photo de code. HUGO choisit le bon code dans « À valider ».
+                    estCode = true
+                    fiche.confiance = ind.confiance
+                    fiche.proposition = ind.codeLu
+                    fiche.noter("photo de code ?", ind.texte)
+                    raisonCode = ind.texte
                 }
-                if let r = det?.reconnaitre(im), r.code { estCode = true; fiche.confiance = r.confiance }
             }
             if estCode {
                 let cote = c.reception.appendingPathComponent(Moteur.dossierPhotosCode, isDirectory: true)
@@ -124,6 +188,7 @@ extension Moteur {
                 fiche.etat = .photoCode
                 fiche.serie = "code-\(fiche.id)"
                 fiche.raison = "Photo de code \(fiche.code) : choisir les photos d'avant qu'elle concerne"
+                    + (raisonCode.isEmpty ? "" : " (\(raisonCode))")
                 terminer(fiche, chemin: chemin)
                 return
             }

@@ -112,6 +112,37 @@ if let dossier = option("--memoire") {
     exit(0)
 }
 
+// --codes dossier-photos [--memoire-codes dossier-memoire] : rejoue la détection des photos de code (refonte 06/12/2026)
+// sur les photos d'un concours, sans rien modifier. Affiche chaque photo dont le code change par rapport à la photo
+// d'avant du même boîtier, avec les indices et la décision. Pour mesurer : trouvées, ratées, fausses alertes.
+if let dossier = option("--codes") {
+    let memoireCodes = option("--memoire-codes").map {
+        Memoire(dossier: URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true))
+    }
+    let racine = URL(fileURLWithPath: (dossier as NSString).expandingTildeInPath, isDirectory: true)
+    let fm = FileManager.default
+    var dossierOK: ObjCBool = false
+    guard fm.fileExists(atPath: racine.path, isDirectory: &dossierOK), dossierOK.boolValue,
+          fm.isReadableFile(atPath: racine.path) else { quitter("Dossier introuvable ou illisible : \(racine.path)") }
+    var photos: [URL] = []
+    if let e = fm.enumerator(at: racine, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
+        for case let u as URL in e where ["jpg", "jpeg"].contains(u.pathExtension.lowercased()) { photos.append(u) }
+    }
+    let cache = fm.temporaryDirectory.appendingPathComponent("essai-empreintes", isDirectory: true)
+    let t0 = Date()
+    let l = Memoire.essaiCodes(photos, memoire: memoireCodes, cache: cache)
+    var oui = 0
+    for (u, code, i) in l {
+        if i.estCode { oui += 1 }
+        print(String(format: "%@ %@ %@ · confiance %d %% · %@", i.estCode ? "CODE " : "  -  ", u.lastPathComponent, code,
+                     i.confiance, i.texte)
+              + String(format: " · cheval/cavalier %.2f%@ · ciel/plafond %.2f", i.sujet, i.humain ? " (personne)" : "", i.cielPlafond))
+    }
+    print("\(photos.count) photos, \(l.count) changements de code regardés, \(oui) proposées comme photos de code"
+          + String(format: " (%.1f s)", Date().timeIntervalSince(t0)))
+    exit(0)
+}
+
 // --copie-galerie photo.jpg sortie.jpg [--cube f.cube] : une copie de galerie (numéro incrusté) pour la regarder.
 if let photo = option("--copie-galerie") {
     guard let sortie = args.first else { quitter("Usage : essai-moteur --copie-galerie photo.jpg sortie.jpg [--cube f.cube]") }
