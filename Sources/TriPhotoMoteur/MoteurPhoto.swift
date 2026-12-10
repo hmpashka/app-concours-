@@ -115,7 +115,7 @@ extension Moteur {
             if fiche.codeFinal.isEmpty, !fiche.a(Moteur.pasPhotoCode), let code = codePhotographe, code.special != .inconnu,
                let im = apercu, let prise = fiche.prise {
                 let b = fiche.boitier
-                let avant = file.sync { journal?.precedentes(boitier: b, avant: prise, n: 3) ?? [] }
+                let avant = file.sync { journal?.precedentes(boitier: b, avant: prise, n: 3, avecPhotosCode: true) ?? [] }
                 let avantIsole = !avant.contains { CodePassage.lire($0.code) == code }
                 // clé du regard déjà fait : chemin + date du fichier (une photo renvoyée sous le même nom est regardée à neuf)
                 let modif = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate

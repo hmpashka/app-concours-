@@ -121,6 +121,9 @@ if let dossier = option("--codes") {
     }
     let racine = URL(fileURLWithPath: (dossier as NSString).expandingTildeInPath, isDirectory: true)
     let fm = FileManager.default
+    var dossierOK: ObjCBool = false
+    guard fm.fileExists(atPath: racine.path, isDirectory: &dossierOK), dossierOK.boolValue,
+          fm.isReadableFile(atPath: racine.path) else { quitter("Dossier introuvable ou illisible : \(racine.path)") }
     var photos: [URL] = []
     if let e = fm.enumerator(at: racine, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
         for case let u as URL in e where ["jpg", "jpeg"].contains(u.pathExtension.lowercased()) { photos.append(u) }

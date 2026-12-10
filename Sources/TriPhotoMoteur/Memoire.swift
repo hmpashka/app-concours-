@@ -893,6 +893,12 @@ final class DetecteurCode {
 
     /// L'étiquette parle de ciel ou de plafond : mots ENTIERS (« light » ne doit pas prendre « sunlight » ou
     /// « daylight »), sauf « cloud » qui prend aussi « clouds » / « cloudy ».
+    /// Cheval ou personne : mots entiers aussi (« personal » ne compte pas), pluriel en « s » accepté.
+    static func estSujet(_ etiquette: String) -> Bool {
+        let mots = etiquette.lowercased().split { !$0.isLetter }.map(String.init)
+        return mots.contains { m in motsSujet.contains(m) || (m.hasSuffix("s") && motsSujet.contains(String(m.dropLast()))) }
+    }
+
     static func estVide(_ etiquette: String) -> Bool {
         let mots = etiquette.lowercased().split { !$0.isLetter }.map(String.init)
         return mots.contains { m in motsVide.contains(m) || m.hasPrefix("cloud") }
@@ -911,7 +917,7 @@ final class DetecteurCode {
         for o in classe.results ?? [] {
             let id = o.identifier.lowercased()
             let x = Double(o.confidence)
-            if motsSujet.contains(where: { id.contains($0) }) { sujet = max(sujet, x) }
+            if estSujet(id) { sujet = max(sujet, x) }
             if estVide(id) { vide = max(vide, x) }
         }
         let humain = (humains.results ?? []).contains { $0.confidence > 0.5 }

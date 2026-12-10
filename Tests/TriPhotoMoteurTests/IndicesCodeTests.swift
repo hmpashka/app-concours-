@@ -97,6 +97,14 @@ final class IndicesCodeTests: XCTestCase {
         XCTAssertFalse(DetecteurCode.estVide("skyscraper"))
     }
 
+    func testEtiquettesSujetEnMotsEntiers() {
+        XCTAssertTrue(DetecteurCode.estSujet("horse"))
+        XCTAssertTrue(DetecteurCode.estSujet("horses"))
+        XCTAssertTrue(DetecteurCode.estSujet("people"))
+        XCTAssertFalse(DetecteurCode.estSujet("personal_computer"))
+        XCTAssertFalse(DetecteurCode.estSujet("outrider"))
+    }
+
     func testTexteEnClair() {
         XCTAssertTrue(vide().texte.contains("code différent des photos d'avant"))
         XCTAssertTrue(vide().texte.contains("Mémoire pas encore prête"))

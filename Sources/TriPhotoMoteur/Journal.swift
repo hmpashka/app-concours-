@@ -224,10 +224,13 @@ final class Journal {
     }
 
     /// Les `n` photos d'un boîtier prises juste avant une heure (pour une photo de code : les 15 d'avant).
-    func precedentes(boitier: String, avant: Date, n: Int) -> [FichePhoto] {
+    /// `avecPhotosCode` : compte aussi les photos de code (isolement d'une nouvelle photo de code possible).
+    func precedentes(boitier: String, avant: Date, n: Int, avecPhotosCode: Bool = false) -> [FichePhoto] {
+        let exclus = avecPhotosCode ? "'ecartee','aRenvoyer','doublon','retiree','synchro'"
+                                    : "'photoCode','ecartee','aRenvoyer','doublon','retiree','synchro'"
         let st = preparer("""
         SELECT \(Journal.colonnes) FROM photos WHERE boitier=? AND prise<? AND prise>=?
-          AND etat NOT IN ('photoCode','ecartee','aRenvoyer','doublon','retiree','synchro') ORDER BY prise DESC LIMIT ?
+          AND etat NOT IN (\(exclus)) ORDER BY prise DESC LIMIT ?
         """)
         defer { sqlite3_finalize(st) }
         lier(st, 1, boitier); lier(st, 2, avant); lier(st, 3, avant.addingTimeInterval(-3600))
@@ -239,7 +242,7 @@ final class Journal {
     func suivantes(boitier: String, apres: Date, n: Int) -> [FichePhoto] {
         let st = preparer("""
         SELECT \(Journal.colonnes) FROM photos WHERE boitier=? AND prise>? AND prise<=?
-          AND etat NOT IN ('ecartee','aRenvoyer','doublon','retiree','synchro') ORDER BY prise LIMIT ?
+          AND etat NOT IN ('photoCode','ecartee','aRenvoyer','doublon','retiree','synchro') ORDER BY prise LIMIT ?
         """)
         defer { sqlite3_finalize(st) }
         lier(st, 1, boitier); lier(st, 2, apres); lier(st, 3, apres.addingTimeInterval(3600))
