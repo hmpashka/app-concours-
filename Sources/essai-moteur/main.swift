@@ -122,7 +122,7 @@ if let dossier = option("--codes") {
     let racine = URL(fileURLWithPath: (dossier as NSString).expandingTildeInPath, isDirectory: true)
     let fm = FileManager.default
     var photos: [URL] = []
-    if let e = fm.enumerator(at: racine, includingPropertiesForKeys: nil) {
+    if let e = fm.enumerator(at: racine, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
         for case let u as URL in e where ["jpg", "jpeg"].contains(u.pathExtension.lowercased()) { photos.append(u) }
     }
     let cache = fm.temporaryDirectory.appendingPathComponent("essai-empreintes", isDirectory: true)

@@ -785,12 +785,13 @@ final class DetecteurCode {
         guard faut else { return }
         DetecteurCode.fileLecture.async { [weak self] in
             guard let self else { return }
+            let version = memoire.version          // lue AVANT : un ajout pendant la lecture sera relu la fois suivante
             let r = Reconnaissance(memoire: memoire, cache: self.cache)
             r.actualiser(forcer: true)
             self.verrou.lock()
             self.courante = r
             self.relueLe = Date()
-            self.versionLue = memoire.version
+            self.versionLue = version
             self.enLecture = false
             self.verrou.unlock()
         }
@@ -799,12 +800,13 @@ final class DetecteurCode {
     /// Pour l'essai : relit la mémoire tout de suite (sans attendre l'arrière-plan).
     func relireMaintenant() {
         guard let memoire else { return }
+        let version = memoire.version
         let r = Reconnaissance(memoire: memoire, cache: cache)
         r.actualiser(forcer: true)
         verrou.lock()
         courante = r
         relueLe = Date()
-        versionLue = memoire.version
+        versionLue = version
         verrou.unlock()
     }
 
