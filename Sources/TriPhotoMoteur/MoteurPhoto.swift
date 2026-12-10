@@ -117,8 +117,11 @@ extension Moteur {
                 let b = fiche.boitier
                 let avant = file.sync { journal?.precedentes(boitier: b, avant: prise, n: 3) ?? [] }
                 let avantIsole = !avant.contains { CodePassage.lire($0.code) == code }
+                // clé du regard déjà fait : chemin + date du fichier (une photo renvoyée sous le même nom est regardée à neuf)
+                let modif = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+                let cleRegard = chemin + "|" + String(modif?.timeIntervalSince1970 ?? 0)
                 if avantIsole {
-                    let deja: IndicesCode? = file.sync { regardsCode[chemin] }
+                    let deja: IndicesCode? = file.sync { regardsCode[cleRegard] }
                     var ind: IndicesCode
                     if let deja {
                         ind = deja
@@ -133,7 +136,7 @@ extension Moteur {
                         ind = det.regarder(im, url: url, code: code)
                         ind.avantIsole = true
                         let r = ind
-                        file.sync { regardsCode[chemin] = r }
+                        file.sync { regardsCode[cleRegard] = r }
                     }
                     if ind.imageRepere {
                         let apres = file.sync { journal?.suivantes(boitier: b, apres: prise, n: IndicesCode.apresAttendues) ?? [] }
@@ -160,7 +163,7 @@ extension Moteur {
                             raisonCode = ind.texte
                         }
                     }
-                    file.sync { regardsCode[chemin] = nil }
+                    file.sync { regardsCode[cleRegard] = nil }
                 } else if let det = file.sync(execute: { () -> DetecteurCode? in
                               if let d = detecteurCode { return d }
                               guard let m = c.memoire else { return nil }
