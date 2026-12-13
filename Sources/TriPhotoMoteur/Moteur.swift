@@ -294,6 +294,8 @@ public final class Moteur: ObservableObject {
     /// Envois vers le NAS ratés d'affilée : une erreur n'est montrée qu'à la 2e de suite (un raté isolé du partage
     /// SMB repart tout seul au tour suivant, HUGO 13/12/2026).
     var echecsEnvoiNAS = 0
+    var dernierMenage = Date.distantPast
+    var videsVus: Set<String> = []
     /// Galerie en ligne : gardée après « Arrêter le tri » (les envois de nuit continuent tant que l'app est ouverte).
     var enLigne: GalerieEnLigne?
     var dernierEnLigne = Date.distantPast
@@ -528,6 +530,7 @@ public final class Moteur: ObservableObject {
     func tour() {
         guard let c = config, let j = journal else { return }
         let maintenant = Date()
+        if maintenant.timeIntervalSince(dernierMenage) >= 60 { dernierMenage = maintenant; menageReception(c) }
 
         // Régulateur : Lightroom travaille-t-il ?
         charge = regulateur.chargeLightroom()
@@ -617,5 +620,28 @@ public final class Moteur: ObservableObject {
             l.append((url, UInt64(taille)))
         }
         return l
+    }
+}
+
+extension Moteur {
+    /// Sous-dossiers de travail de la réception (« _À valider », « _Doublons », « _Photos de code »…) enlevés
+    /// quand ils sont vides (HUGO 13/12/2026 : « une fois vide, on les enlève de partout »). Vu vide deux fois de
+    /// suite (une minute d'écart) et aucune photo en cours : rien n'est en train d'y arriver. Ils sont recréés
+    /// tout seuls à la prochaine photo qui en a besoin.
+    func menageReception(_ c: ConfigMoteur) {
+        guard enCours.isEmpty else { return }
+        let fm = FileManager.default
+        var vides: Set<String> = []
+        for nom in [Moteur.dossierARenvoyer, Moteur.dossierDoublons, Moteur.dossierAValider, Moteur.dossierPhotosCode, Moteur.dossierSynchro] {
+            let d = c.reception.appendingPathComponent(nom, isDirectory: true)
+            guard let contenu = try? fm.contentsOfDirectory(atPath: d.path) else { continue }
+            guard contenu.allSatisfy({ $0 == ".DS_Store" || $0.hasPrefix("._") }) else { continue }
+            if videsVus.contains(d.path) {
+                if (try? fm.removeItem(at: d)) != nil { JournalTechnique.partage.noter("Réception", "dossier vide enlevé : \(nom)") }
+            } else {
+                vides.insert(d.path)
+            }
+        }
+        videsVus = vides
     }
 }
