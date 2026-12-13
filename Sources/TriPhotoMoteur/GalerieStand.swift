@@ -212,10 +212,14 @@ final class GalerieStand: NSObject, URLSessionDelegate, @unchecked Sendable {
         let web = GalerieStand.adresseWeb(config.adresse)
         do {
             if !(try connecte()) { try seConnecter() }
-            let (st, _, page) = try requete("/admin/app/dossier/list?per_page=250")
-            guard st == 200 else { return (false, "Connecté, mais la liste des dossiers répond \(st).") }
-            let n = GalerieStand.tous(#"/admin/app/dossier/(\d+)/"#, page).count
-            let detail = n > 0 ? " Dossiers vus dans la galerie." : ""
+            var n = 0, nbPages = 0, statut = 200
+            try parcourirListe { st, page in
+                statut = st; nbPages += 1
+                n += Set(GalerieStand.tous(#"/admin/app/dossier/(\d+)/"#, page)).count
+                return st == 200
+            }
+            guard statut == 200 else { return (false, "Connecté, mais la liste des dossiers répond \(statut).") }
+            let detail = n > 0 ? " \(n) dossiers vus dans la galerie\(nbPages > 1 ? " (\(nbPages) pages)" : "")." : ""
             let note = web == config.adresse.trimmingCharacters(in: .whitespacesAndNewlines) ? "" : " (adresse utilisée : \(web))"
             return (true, "Connexion réussie : identifiant et mot de passe acceptés.\(detail)\(note)")
         } catch {
@@ -254,8 +258,44 @@ final class GalerieStand: NSObject, URLSessionDelegate, @unchecked Sendable {
     }
 
     /// Lien « Rafraichir le dossier » de la ligne du dossier (son jeton change à chaque affichage de la liste).
+    /// Cherche dans TOUTES les pages de la liste des dossiers (avant : la 1re page seulement, les dossiers
+    /// des pages 2, 3, 4… étaient perdus).
     private func lienMiseAJour(_ nom: String) throws -> String? {
-        let (_, _, page) = try requete("/admin/app/dossier/list?per_page=250")
+        var trouve: String?
+        try parcourirListe { _, page in
+            trouve = try lienDansPage(nom, page)
+            return trouve == nil
+        }
+        return trouve
+    }
+
+    /// Lit la liste des dossiers page après page (liens de pagination de l'admin) ; `lire` rend false pour arrêter.
+    private func parcourirListe(_ lire: (Int, String) throws -> Bool) throws {
+        let base = "/admin/app/dossier/list"
+        var (st, _, page) = try requete(base + "?filter%5B_per_page%5D=256&per_page=256")
+        var vues: Set<Int> = [GalerieStand.pageCourante(page) ?? 1]
+        var modele: String?
+        for _ in 0..<200 {
+            guard try lire(st, page), st == 200 else { return }
+            // Liens de pagination : …_page]=N… (encodé %5B_page%5D ou non).
+            let liens = GalerieStand.tous(#"href="([^"]*(?:\[|%5B)_page(?:\]|%5D)=\d+[^"]*)""#, page)
+                .map { $0.replacingOccurrences(of: "&amp;", with: "&") }
+            if modele == nil { modele = liens.first }
+            let numeros = liens.compactMap { GalerieStand.premier(#"(?:\[|%5B)_page(?:\]|%5D)=(\d+)"#, $0).flatMap(Int.init) }
+            guard let suivante = numeros.filter({ !vues.contains($0) }).min(), let m = modele else { return }
+            vues.insert(suivante)
+            // Lien direct vers cette page s'il est affiché, sinon même lien que la pagination avec le numéro changé.
+            let direct = zip(liens, numeros).first { $0.1 == suivante }?.0
+            let chemin = direct ?? m.replacingOccurrences(of: #"((?:\[|%5B)_page(?:\]|%5D)=)\d+"#, with: "$1\(suivante)", options: .regularExpression)
+            (st, _, page) = try requete(chemin)
+        }
+    }
+
+    private static func pageCourante(_ page: String) -> Int? {
+        premier(#"class="active"[^>]*>\s*<a[^>]*(?:\[|%5B)_page(?:\]|%5D)=(\d+)"#, page).flatMap(Int.init)
+    }
+
+    private func lienDansPage(_ nom: String, _ page: String) throws -> String? {
         let lignes = try NSRegularExpression(pattern: #"<tr[^>]*>(.*?)</tr>"#, options: [.dotMatchesLineSeparators])
         let ns = page as NSString
         for m in lignes.matches(in: page, range: NSRange(location: 0, length: ns.length)) {
