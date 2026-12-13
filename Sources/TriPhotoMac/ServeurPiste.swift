@@ -108,25 +108,71 @@ final class ServeurPiste: ObservableObject {
     // MARK: - Démarrer
 
     func demarrer() {
+        ouvrirEcoute()
+        guard minuterie == nil else { return }
+        minuterie = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.surveillerEcoute()
+                self?.actualiser(minuterie: true)
+            }
+        }
+        // réveil du Mac (veille) : l'annonce Bonjour est parfois perdue sans que l'écoute le dise → on la refait
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.relancerEcoute(pourquoi: "réveil du Mac", dans: 3) }
+        }
+        // réseau changé (wifi ↔ câble, autre routeur, wifi revenu) : on se réannonce sur le nouveau réseau
+        let m = NWPathMonitor()
+        m.pathUpdateHandler = { [weak self] chemin in
+            let empreinte = chemin.status == .satisfied
+                ? chemin.availableInterfaces.map(\.name).sorted().joined(separator: ",") : "aucun"
+            Task { @MainActor in
+                guard let self else { return }
+                defer { self.empreinteReseau = empreinte }
+                guard let avant = self.empreinteReseau, avant != empreinte, empreinte != "aucun" else { return }
+                self.relancerEcoute(pourquoi: "réseau changé", dans: 2)
+            }
+        }
+        m.start(queue: DispatchQueue(label: "tri-photo.reseau-piste", qos: .utility))
+        surveillanceReseau = m
+        demanderNotifications()
+    }
+
+    /// Nom annoncé sur le wifi : « Groom Pix · <concours> ».
+    private var nomAnnonce: String {
+        let n = reglages().nomConcours.isEmpty ? "Groom Pix" : "Groom Pix · \(reglages().nomConcours)"
+        return String(n.prefix(60))
+    }
+    /// Nom sous lequel l'écoute en cours est annoncée.
+    private var nomEcoute = ""
+    private var ecoutePasPreteDepuis: Date?
+    private var relancePrevue = false
+    private var surveillanceReseau: NWPathMonitor?
+    private var empreinteReseau: String?
+    private var dernierPourquoi = ""
+
+    /// Ouvre l'écoute (s'annonce aux iPhone). Les iPhone déjà connectés ne sont pas coupés.
+    private func ouvrirEcoute() {
         guard ecoute == nil else { return }
         do {
             let l = try NWListener(using: Canal<DepuisPiste, VersPiste>.parametres)
-            let nom = reglages().nomConcours.isEmpty ? "Groom Pix" : "Groom Pix · \(reglages().nomConcours)"
-            l.service = NWListener.Service(name: String(nom.prefix(60)), type: LienPiste.service)
-            l.stateUpdateHandler = { [weak self] e in
+            let nom = nomAnnonce
+            l.service = NWListener.Service(name: nom, type: LienPiste.service)
+            l.stateUpdateHandler = { [weak self, weak l] e in
                 Task { @MainActor in
-                    guard let self else { return }
+                    guard let self, let l, self.ecoute === l else { return }
                     switch e {
                     case .ready:
                         self.enLigne = true
+                        self.ecoutePasPreteDepuis = nil
+                        self.dernierPourquoi = ""
                         self.etat = "Visible des iPhone sur le wifi"
                     case .failed(let err):
-                        self.enLigne = false
-                        self.etat = "Lien iPhone arrêté : \(err.localizedDescription)"
-                        self.ecoute?.cancel()
-                        self.ecoute = nil
-                        // nouvel essai dans 10 s (wifi coupé, changement de réseau…)
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in self?.demarrer() }
+                        self.relancerEcoute(pourquoi: "arrêtée (\(err.localizedDescription))", dans: 5)
+                    case .waiting(let err):
+                        // réseau absent ou changé : l'écoute ne s'annonce plus ; on la refait dès que possible
+                        self.relancerEcoute(pourquoi: "en attente du réseau (\(err.localizedDescription))", dans: 5)
+                    case .cancelled:
+                        break
                     default: break
                     }
                 }
@@ -136,14 +182,39 @@ final class ServeurPiste: ObservableObject {
             }
             l.start(queue: DispatchQueue(label: "tri-photo.ecoute", qos: .utility))
             ecoute = l
+            nomEcoute = nom
+            ecoutePasPreteDepuis = Date()
         } catch {
             etat = "Lien iPhone impossible : \(error.localizedDescription)"
+            relancerEcoute(pourquoi: "impossible à ouvrir", dans: 10)
         }
-        minuterie?.invalidate()
-        minuterie = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.actualiser(minuterie: true) }
+    }
+
+    /// Coupe l'écoute et la rouvre un peu plus tard (une seule relance à la fois).
+    private func relancerEcoute(pourquoi: String, dans secondes: Double) {
+        enLigne = false
+        etat = "Lien iPhone \(pourquoi) : nouvel essai…"
+        ecoute?.cancel()
+        ecoute = nil
+        guard !relancePrevue else { return }
+        relancePrevue = true
+        if pourquoi != dernierPourquoi { JournalTechnique.partage.noter("iPhone", "Lien relancé : \(pourquoi)") }
+        dernierPourquoi = pourquoi
+        DispatchQueue.main.asyncAfter(deadline: .now() + secondes) { [weak self] in
+            guard let self else { return }
+            self.relancePrevue = false
+            self.ouvrirEcoute()
         }
-        demanderNotifications()
+    }
+
+    /// Toutes les 2 s : écoute jamais prête (bloquée), ou concours renommé → on se réannonce.
+    private func surveillerEcoute() {
+        if ecoute == nil { if !relancePrevue { ouvrirEcoute() }; return }
+        if let d = ecoutePasPreteDepuis, Date().timeIntervalSince(d) > 20 {
+            relancerEcoute(pourquoi: "pas prêt après 20 s", dans: 1)
+        } else if enLigne, nomAnnonce != nomEcoute {
+            relancerEcoute(pourquoi: "nouveau nom de concours", dans: 1)
+        }
     }
 
     private func accueillir(_ c: NWConnection) {

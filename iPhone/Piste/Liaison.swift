@@ -70,6 +70,12 @@ final class Liaison: ObservableObject {
     private var resultats: [String: NWEndpoint] = [:]
     private var canal: Canal<VersPiste, DepuisPiste>?
     private var relance: Timer?
+    private var surveillanceReseau: NWPathMonitor?
+    private var wifiOK: Bool?
+    private var chercheurDepuis: Date?
+    private var canalDepuis: Date?
+    /// Connexions ratées de suite depuis la dernière recherche Bonjour.
+    private var echecs = 0
     /// Messages et incidents écrits sans réseau : envoyés dès que le Mac est retrouvé.
     @Published private(set) var enAttente: [DepuisPiste] = []
 
@@ -90,39 +96,117 @@ final class Liaison: ObservableObject {
 
     func demarrer() {
         NotifsPiste.partage.demander()
+        if surveillanceReseau == nil {
+            // wifi coupé puis revenu, autre wifi : on repart de zéro (sinon il fallait quitter et rouvrir l'app)
+            let m = NWPathMonitor(requiredInterfaceType: .wifi)
+            m.pathUpdateHandler = { [weak self] chemin in
+                let ok = chemin.status == .satisfied
+                Task { @MainActor in self?.wifiChange(ok) }
+            }
+            m.start(queue: .main)
+            surveillanceReseau = m
+        }
+        if relance == nil {
+            let t = Timer(timeInterval: 3, repeats: true) { [weak self] _ in
+                Task { @MainActor in self?.surveiller() }
+            }
+            RunLoop.main.add(t, forMode: .common)          // continue même pendant qu'on fait défiler une liste
+            relance = t
+        }
+        ouvrirChercheur()
+    }
+
+    /// Lance la recherche Bonjour du Mac (une seule à la fois).
+    private func ouvrirChercheur() {
         guard chercheur == nil else { return }
-        let b = NWBrowser(for: .bonjour(type: LienPiste.service, domain: nil), using: .tcp)
-        b.browseResultsChangedHandler = { [weak self] resultats, _ in
+        let p = NWParameters.tcp
+        p.includePeerToPeer = false
+        let b = NWBrowser(for: .bonjour(type: LienPiste.service, domain: nil), using: p)
+        b.browseResultsChangedHandler = { [weak self, weak b] resultats, _ in
             var d: [String: NWEndpoint] = [:]
             for r in resultats {
                 if case .service(let nom, _, _, _) = r.endpoint { d[nom] = r.endpoint }
             }
-            Task { @MainActor in self?.trouves(d) }
+            Task { @MainActor in
+                guard let self, let b, self.chercheur === b else { return }
+                self.trouves(d)
+            }
         }
-        b.stateUpdateHandler = { [weak self] e in
-            if case .failed = e { Task { @MainActor in self?.arreter(); self?.plusTard() } }
+        b.stateUpdateHandler = { [weak self, weak b] e in
+            Task { @MainActor in
+                guard let self, let b, self.chercheur === b else { return }
+                switch e {
+                case .failed, .waiting:
+                    // recherche bloquée (accès au réseau local, wifi qui revient…) : on la refait dans 2 s
+                    self.fermerChercheur()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                        guard let self, self.relance != nil else { return }
+                        self.ouvrirChercheur()
+                    }
+                default: break
+                }
+            }
         }
         b.start(queue: .main)
         chercheur = b
-        relance?.invalidate()
-        relance = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.connecterSiBesoin() }
+        chercheurDepuis = Date()
+    }
+
+    private func fermerChercheur() {
+        chercheur?.cancel()
+        chercheur = nil
+        resultats = [:]
+        macs = []
+    }
+
+    /// Toutes les 3 s tant que l'app est ouverte : se reconnecte toute seule, sans jamais rester bloquée.
+    private func surveiller() {
+        if chercheur == nil { ouvrirChercheur() }
+        // connexion qui ne s'établit pas (Mac parti, adresse périmée) : on abandonne au bout de 8 s pour réessayer
+        if let c = canal, !connecte, let d = canalDepuis, Date().timeIntervalSince(d) > 8 {
+            canal = nil
+            c.fermer()
+            echecs += 1
+            etat = "Le Mac ne répond pas, nouvel essai…"
+        }
+        // pas connecté depuis un moment : la recherche Bonjour d'iOS se fige parfois (retour de veille,
+        // wifi changé) → on la refait à neuf, comme si on avait quitté et rouvert l'app
+        if !connecte, canal == nil, let d = chercheurDepuis,
+           (resultats.isEmpty && Date().timeIntervalSince(d) > 12) || echecs >= 2 {
+            echecs = 0
+            fermerChercheur()
+            ouvrirChercheur()
+        }
+        connecterSiBesoin()
+    }
+
+    private func wifiChange(_ ok: Bool) {
+        defer { wifiOK = ok }
+        guard relance != nil, let avant = wifiOK, avant != ok else { return }
+        if ok {
+            // wifi revenu : nouvelle recherche et nouvelle connexion tout de suite
+            canal?.fermer()
+            canal = nil
+            connecte = false
+            fermerChercheur()
+            ouvrirChercheur()
+        } else {
+            etat = "Pas de wifi : rejoins le wifi du stand"
         }
     }
 
     /// L'app passe en arrière-plan : on coupe (iOS le ferait de toute façon), on reprend au retour.
     func arreter() {
-        chercheur?.cancel()
-        chercheur = nil
+        fermerChercheur()
         relance?.invalidate()
         relance = nil
+        surveillanceReseau?.cancel()
+        surveillanceReseau = nil
+        wifiOK = nil
         canal?.fermer()
         canal = nil
         connecte = false
-    }
-
-    private func plusTard() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.demarrer() }
+        echecs = 0
     }
 
     private func trouves(_ d: [String: NWEndpoint]) {
@@ -151,16 +235,19 @@ final class Liaison: ObservableObject {
         etat = "Connexion à \(nomMac)…"
         let c = Canal<VersPiste, DepuisPiste>(NWConnection(to: point, using: Canal<VersPiste, DepuisPiste>.parametres))
         canal = c
+        canalDepuis = Date()
         c.recu = { [weak self] m in self?.recevoir(m) }
         c.etat = { [weak self] pret in
             guard let self, self.canal === c else { return }
             if pret {
+                self.echecs = 0
                 self.connecte = true
                 self.etat = "Groom Pix connecté"
                 self.direBonjour()
                 self.enAttente.forEach { c.envoyer($0) }
                 self.enAttente = []
             } else {
+                if !self.connecte { self.echecs += 1 }
                 self.connecte = false
                 self.canal = nil
                 self.etat = "Connexion perdue, nouvel essai…"
