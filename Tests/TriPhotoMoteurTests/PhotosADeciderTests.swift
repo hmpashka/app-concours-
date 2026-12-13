@@ -32,6 +32,17 @@ final class PhotosADeciderTests: XCTestCase {
         XCTAssertEqual(autre.reglage("sol").justes, 50)
         m.compterDecision("sol", juste: false, annuler: true)
         XCTAssertEqual(Memoire(dossier: m.dossier).reglage("sol").fausses, 0)
+        // touches de la Revue (HUGO 13/12/2026)
+        XCTAssertEqual(m.touche("sol"), "s")
+        XCTAssertNil(m.touche("tapis rose"))
+        XCTAssertNil(m.changerTouche("tapis rose", en: "1"))
+        XCTAssertEqual(Memoire(dossier: m.dossier).touche("tapis rose"), "1")
+        XCTAssertNotNil(m.changerTouche("tapis rose", en: "G"))          // galerie : refusée
+        XCTAssertNil(m.changerTouche("tapis rose", en: "S"))             // reprise à « Sol »
+        XCTAssertEqual(m.touche("tapis rose"), "s")
+        XCTAssertNil(m.touche("sol"))
+        XCTAssertNil(m.changerTouche("tapis rose", en: ""))
+        XCTAssertNil(m.touche("tapis rose"))
     }
 
     func testDossierAttenteHorsDesEpreuves() {

@@ -330,10 +330,14 @@ public struct ReglageCategorie: Codable, Sendable, Equatable {
     public var jauge: Int
     public var validees: Int
     public var fausses: Int
+    /// Touche de la Revue pour ranger une photo dans cette catégorie (HUGO 13/12/2026), facultative.
+    /// nil : la touche par défaut (B, F, S, T, C, X, M, R pour les catégories de base, aucune sinon) ; "" : aucune.
+    public var touche: String?
 
-    public init(supprimer: Bool = false, detection: Bool = true, jauge: Int = 0, validees: Int = 0, fausses: Int = 0) {
+    public init(supprimer: Bool = false, detection: Bool = true, jauge: Int = 0, validees: Int = 0, fausses: Int = 0,
+                touche: String? = nil) {
         self.supprimer = supprimer; self.detection = detection; self.jauge = jauge
-        self.validees = validees; self.fausses = fausses
+        self.validees = validees; self.fausses = fausses; self.touche = touche
     }
 
     /// Floue, Sol et Ratée quittent le concours ; Ratée ne sert pas aux détections au départ.
@@ -385,6 +389,47 @@ extension Memoire {
         if let d = try? JSONEncoder().encode(tout) { try? d.write(to: fichierReglages, options: .atomic) }
         verrouReglages.unlock()
         changeeReglage()
+    }
+
+    /// Touches par défaut des catégories de base (celles de la Revue avant le 13/12/2026).
+    public static let touchesParDefaut: [String: String] = ["bonne": "b", "floue": "f", "sol": "s", "ratee": "t", "code": "c",
+                                                           "chute": "x", "meilleure": "m", "reseaux": "r"]
+    /// Lettres déjà prises par la Revue : G galerie, E en grand, P plein écran, K changer le code, J couple suivant,
+    /// N nouvelle catégorie. Les chiffres et les autres lettres sont libres.
+    public static let touchesReservees: [String: String] = ["g": "Galerie", "e": "Photo en grand", "p": "Plein écran",
+                                                           "k": "Changer le code", "j": "Couple suivant", "n": "Nouvelle catégorie"]
+
+    /// La touche d'une catégorie (une lettre minuscule ou un chiffre), nil s'il n'y en a pas.
+    public func touche(_ cle: String) -> String? {
+        if let t = reglage(cle).touche { return t.isEmpty ? nil : t }
+        return Memoire.touchesParDefaut[cle]
+    }
+
+    /// Les clés des catégories, sans compter les exemples (léger : pour la Revue).
+    public func cles() -> [String] {
+        let dossiers = ((try? FileManager.default.contentsOfDirectory(at: dossier, includingPropertiesForKeys: [.isDirectoryKey],
+                                                                      options: [.skipsHiddenFiles])) ?? [])
+            .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+            .map(\.lastPathComponent)
+        return Memoire.base.map(\.0) + dossiers.filter { d in !Memoire.base.contains { $0.0 == d } }.sorted()
+    }
+
+    /// Change la touche d'une catégorie (une lettre ou un chiffre ; "" pour aucune). Une touche déjà prise par une autre
+    /// catégorie lui est retirée. Rend un message d'erreur si la touche est refusée.
+    @discardableResult
+    public func changerTouche(_ cle: String, en touche: String) -> String? {
+        let t = touche.lowercased().trimmingCharacters(in: .whitespaces)
+        if !t.isEmpty {
+            guard t.count == 1, let c = t.first, c.isLetter || c.isNumber, c.isASCII else {
+                return "Une seule lettre (sans accent) ou un chiffre."
+            }
+            if let r = Memoire.touchesReservees[t] { return "« \(t.uppercased()) » sert déjà dans la Revue : \(r)." }
+            for autre in cles() where autre != cle && self.touche(autre) == t {
+                changerReglage(autre) { $0.touche = "" }
+            }
+        }
+        changerReglage(cle) { $0.touche = t }
+        return nil
     }
 
     /// HUGO a confirmé (ou refusé) une détection de cette catégorie : compté pour la jauge.

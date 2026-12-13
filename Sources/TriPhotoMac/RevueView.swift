@@ -89,9 +89,45 @@ struct RevueView: View {
         var nom: String
         var touche: Character
     }
-    private let classes = [Classe(cle: "bonne", nom: "Bonne", touche: "b"), Classe(cle: "floue", nom: "Floue", touche: "f"),
-                           Classe(cle: "sol", nom: "Sol", touche: "s"), Classe(cle: "ratee", nom: "Ratée", touche: "t"),
-                           Classe(cle: "code", nom: "Code", touche: "c")]
+    /// Les classes « scène » de base sous la photo, avec leur touche actuelle (réglable dans l'onglet Mémoire).
+    private var classes: [Classe] {
+        rangements.filter { $0.scene && Memoire.base.contains { b in b.0 == $0.cle } }.map {
+            Classe(cle: $0.cle, nom: $0.cle == "code" ? "Code" : $0.nom, touche: $0.touche ?? " ")
+        }
+    }
+
+    /// Une catégorie de la Mémoire où ranger la photo, avec sa touche (HUGO 13/12/2026 : raccourci clavier par
+    /// catégorie, et ranger plus facilement depuis la Revue dans n'importe quelle partie de la Mémoire).
+    struct Rangement: Identifiable, Equatable {
+        var id: String { cle }
+        var cle: String
+        var nom: String
+        var scene: Bool
+        var touche: Character?
+    }
+    static let rangementsDeBase: [Rangement] = Memoire.base.map {
+        Rangement(cle: $0.0, nom: $0.1, scene: $0.2 == .scene, touche: Memoire.touchesParDefaut[$0.0]?.first)
+    }
+    @State private var rangements: [Rangement] = RevueView.rangementsDeBase
+    @State private var versionRangements = -1
+    @State private var nouvelleCategorie = false
+    @State private var nomNouvelle = ""
+    @State private var toucheNouvelle = ""
+    @State private var nouvelleSupprime = false
+    @State private var erreurNouvelle = ""
+
+    /// Relit les catégories et leurs touches (hors de l'écran : lit le dossier de la Mémoire).
+    private func chargerRangements(forcer: Bool = false) {
+        let m = etat.memoire
+        guard forcer || m.version != versionRangements else { return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let v = m.version
+            let l = m.cles().map { cle in
+                Rangement(cle: cle, nom: Memoire.nom(de: cle), scene: Memoire.genre(de: cle) == .scene, touche: m.touche(cle)?.first)
+            }
+            DispatchQueue.main.async { rangements = l; versionRangements = v }
+        }
+    }
 
     private var courante: FichePhoto? { photos.indices.contains(index) ? photos[index] : nil }
 
@@ -103,7 +139,16 @@ struct RevueView: View {
             Clic.surveiller()
             if let t = etat.rechercheRevue { recherche = t; etat.rechercheRevue = nil }
             charger()
+            chargerRangements(forcer: true)
         }
+        .task {
+            // une catégorie ou une touche changée sur l'onglet Mémoire (ou sur un autre Mac, par iCloud)
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                chargerRangements()
+            }
+        }
+        .sheet(isPresented: $nouvelleCategorie) { feuilleNouvelleCategorie }
         .onChange(of: galerie) { g in if !g { choix = [] }; Visite.partagee.signaler("revue.vue") }
         .onChange(of: courante?.id) { id in if let id { etat.revuePhotoId = id }; Visite.partagee.signaler("revue.photo") }
         .onChange(of: epreuve) { _ in charger() }
@@ -712,16 +757,18 @@ struct RevueView: View {
     @ViewBuilder
     private func classement(_ f: FichePhoto, court: Bool) -> some View {
         ForEach(classes) { c in
-            Button(court ? String(c.touche).uppercased() : "\(c.nom) (\(String(c.touche).uppercased()))") { classer(c.cle) }
+            Button(court ? String(c.touche).uppercased() : "\(c.nom)\(c.touche == " " ? "" : " (\(String(c.touche).uppercased()))")") { classer(c.cle) }
                 .buttonStyle(BoutonStyle(principal: f.classe == c.cle))
                 .help(c.nom)
         }
-        Button(court ? "X" : f.chute ? "Chute ✓ (X)" : "Chute (X)") { basculerChute() }
-            .buttonStyle(BoutonStyle(principal: f.chute)).help("Chute")
-        Button(court ? "M" : f.a("meilleure") ? "Meilleure ✓ (M)" : "Meilleure (M)") { basculer("meilleure") }
-            .buttonStyle(BoutonStyle(principal: f.a("meilleure"))).help("Meilleure")
-        Button(court ? "R" : f.a("reseaux") ? "Réseaux ✓ (R)" : "Réseaux (R)") { basculer("reseaux") }
-            .buttonStyle(BoutonStyle(principal: f.a("reseaux"))).help("Réseaux sociaux")
+        ForEach([("chute", "Chute"), ("meilleure", "Meilleure"), ("reseaux", "Réseaux")], id: \.0) { cle, nom in
+            let t = rangements.first { $0.cle == cle }?.touche.map { String($0).uppercased() }
+            let actif = rangeDans(f, cle)
+            Button(court ? (t ?? String(nom.prefix(3))) : "\(nom)\(actif ? " ✓" : "")\(t.map { " (\($0))" } ?? "")") {
+                ranger(cle)
+            }
+            .buttonStyle(BoutonStyle(principal: actif)).help(nom)
+        }
     }
 
     @ViewBuilder
@@ -903,6 +950,7 @@ struct RevueView: View {
                     Divider().overlay(Theme.bordure)
                     Text("Photo active").font(.system(size: 13, weight: .semibold))
                 }
+                if let f = courante { panneauMemoire(f); Divider().overlay(Theme.bordure) }
                 if let f = courante {
                     if !(galerie && choix.count > 1) { Text("Cette photo").font(.system(size: 14, weight: .semibold)) }
                     info("Code", f.codeRetenu.isEmpty ? "sans code" : f.codeRetenu)
@@ -929,6 +977,149 @@ struct RevueView: View {
             }
             .padding(14)
         }
+    }
+
+    // MARK: - Ranger dans la Mémoire (HUGO 13/12/2026)
+
+    /// La photo est-elle déjà rangée dans cette catégorie ?
+    private func rangeDans(_ f: FichePhoto, _ cle: String) -> Bool {
+        if cle == "chute" { return f.chute }
+        if rangements.first(where: { $0.cle == cle })?.scene ?? (Memoire.genre(de: cle) == .scene) { return f.classe == cle }
+        return f.a(cle) || f.classe == cle
+    }
+
+    /// Ce que la Mémoire propose et que la photo n'a pas encore (première détection pas déjà appliquée).
+    private func proposition(_ f: FichePhoto) -> (cle: String, texte: String)? {
+        let l = f.detection.split(separator: "|").map(String.init).filter { $0 != "-" && $0 != "?" && !$0.isEmpty }
+        guard let c = l.first(where: { !rangeDans(f, $0) }) else { return nil }
+        let nom = rangements.first { $0.cle == c }?.nom ?? Memoire.nom(de: c)
+        let pc = c == l.first && Memoire.genre(de: c) == .scene && f.confianceDetection > 0 ? " à \(f.confianceDetection) %" : ""
+        return (c, "Ressemble à « \(nom) »\(pc)")
+    }
+
+    private func accepterProposition() {
+        guard let f = courante, let p = proposition(f) else { return }
+        ranger(p.cle)
+    }
+
+    /// « Non » : une scène refusée apprend « Bonne » (la photo n'est ni floue, ni sol…), sinon rien.
+    private func refuserProposition() {
+        guard let f = courante, let p = proposition(f) else { return }
+        if Memoire.genre(de: p.cle) == .scene, f.classe.isEmpty { classer("bonne") }
+        else { corrections.insert("\(f.origine) : pas « \(Memoire.nom(de: p.cle)) »", at: 0); if !galerie { avancer(1) } }
+    }
+
+    /// Range les photos visées (la photo affichée, ou toutes celles choisies dans la galerie) dans une catégorie.
+    /// Scène (bonne, floue, sol, ratée, code) : une seule par photo. Les autres s'ajoutent (chute, meilleures, réseaux,
+    /// et les catégories créées par HUGO) ; une catégorie réglée « Supprimer du concours » retire la photo (⌘Z).
+    private func ranger(_ cle: String) {
+        if cle == "chute" { return basculerChute() }
+        if rangements.first(where: { $0.cle == cle })?.scene ?? (Memoire.genre(de: cle) == .scene) { return classer(cle) }
+        let l = cibles
+        guard !l.isEmpty else { return }
+        let ajouter = !l.allSatisfy { rangeDans(photos[$0], cle) }
+        if ajouter, suppressionPermise, !Memoire.base.contains(where: { $0.0 == cle }), etat.memoire.reglage(cle).supprimer {
+            rangerEtSupprimer(l.map { (photos[$0], cle) })
+            return
+        }
+        basculer(cle)
+        if ajouter, !galerie, l.count == 1 { avancer(1) }
+    }
+
+    @ViewBuilder
+    private func panneauMemoire(_ f: FichePhoto) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let p = proposition(f) {
+                Text("Ce que la Mémoire en pense").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.texteDiscret)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(p.texte).font(.system(size: 12))
+                    HStack {
+                        Button("Oui (↩)") { accepterProposition() }.buttonStyle(BoutonStyle(principal: true))
+                        Button("Non") { refuserProposition() }.buttonStyle(BoutonStyle())
+                    }
+                }
+                .padding(8)
+                .background(Theme.attention.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+            }
+            Text("Ranger dans la Mémoire").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.texteDiscret)
+                .padding(.top, 4)
+            ForEach(rangements) { r in
+                let actif = rangeDans(f, r.cle)
+                Button { ranger(r.cle) } label: {
+                    HStack {
+                        Text(r.nom).font(.system(size: 12))
+                        Spacer()
+                        Text(r.touche.map { String($0).uppercased() } ?? "—")
+                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            .padding(.horizontal, 6).padding(.vertical, 1)
+                            .overlay(RoundedRectangle(cornerRadius: 4).stroke(Theme.bordure))
+                            .foregroundStyle(r.touche == nil ? Theme.texteTresDiscret : Theme.texte)
+                    }
+                    .padding(.horizontal, 8).padding(.vertical, 5)
+                    .background(actif ? Theme.selection : Color.clear, in: RoundedRectangle(cornerRadius: 5))
+                    .overlay(RoundedRectangle(cornerRadius: 5).stroke(actif ? Theme.accent : Theme.bordure))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(BoutonPlat())
+                .help(r.scene ? "Une seule par photo. Ajoute un exemple à la Mémoire." : "S'ajoute. Ajoute un exemple à la Mémoire.")
+            }
+            Button("＋ Nouvelle catégorie… (N)") { ouvrirNouvelleCategorie() }.buttonStyle(BoutonPlat())
+                .font(.system(size: 12)).foregroundStyle(Theme.texteDiscret)
+            Text("Touches réglables dans l'onglet Mémoire. Dans la galerie, elles s'appliquent à toutes les photos choisies.")
+                .font(.system(size: 10)).foregroundStyle(Theme.texteTresDiscret)
+        }
+    }
+
+    private func ouvrirNouvelleCategorie() {
+        nomNouvelle = ""; toucheNouvelle = ""; nouvelleSupprime = false; erreurNouvelle = ""
+        nouvelleCategorie = true
+    }
+
+    private var feuilleNouvelleCategorie: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Nouvelle catégorie de la Mémoire").font(.system(size: 15, weight: .semibold))
+            TextField("Nom (ex. Tapis rose)", text: $nomNouvelle).textFieldStyle(.roundedBorder)
+            HStack {
+                Text("Touche (facultatif)").font(.system(size: 12))
+                TextField("", text: $toucheNouvelle).textFieldStyle(.roundedBorder).frame(width: 44)
+                    .onChange(of: toucheNouvelle) { t in if t.count > 1 { toucheNouvelle = String(t.suffix(1)) } }
+            }
+            Text("Une lettre ou un chiffre. Déjà prises dans la Revue : " + Memoire.touchesReservees.keys.sorted().map { $0.uppercased() }.joined(separator: " ")
+                 + ". Une touche d'une autre catégorie lui est reprise.")
+                .font(.system(size: 11)).foregroundStyle(Theme.texteTresDiscret)
+            Picker("Sur le concours", selection: $nouvelleSupprime) {
+                Text("Garder la photo").tag(false)
+                Text("Supprimer du concours").tag(true)
+            }
+            .font(.system(size: 12))
+            if !erreurNouvelle.isEmpty { Text(erreurNouvelle).font(.system(size: 11)).foregroundStyle(Theme.erreur) }
+            HStack {
+                Spacer()
+                Button("Annuler") { nouvelleCategorie = false }.buttonStyle(BoutonStyle()).keyboardShortcut(.cancelAction)
+                Button("Créer et ranger la photo") { creerNouvelleCategorie() }.buttonStyle(BoutonStyle(principal: true))
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(nomNouvelle.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+        .padding(18).frame(width: 380)
+    }
+
+    private func creerNouvelleCategorie() {
+        let m = etat.memoire
+        let t = toucheNouvelle.lowercased().trimmingCharacters(in: .whitespaces)
+        if !t.isEmpty, let r = Memoire.touchesReservees[t] { erreurNouvelle = "« \(t.uppercased()) » sert déjà : \(r)."; return }
+        guard let cle = m.creerCategorie(nomNouvelle) else { erreurNouvelle = "Nom impossible."; return }
+        let s = nouvelleSupprime
+        m.changerReglage(cle) { $0.supprimer = s }
+        if let e = m.changerTouche(cle, en: t) { erreurNouvelle = e; return }
+        nouvelleCategorie = false
+        var l = rangements.filter { $0.cle != cle }.map { r -> Rangement in
+            var r = r; if !t.isEmpty, r.touche.map(String.init) == t { r.touche = nil }; return r
+        }
+        l.append(Rangement(cle: cle, nom: cle, scene: false, touche: t.first))
+        rangements = l
+        ranger(cle)
+        chargerRangements(forcer: true)
     }
 
     private func info(_ k: String, _ v: String) -> some View {
@@ -1171,18 +1362,16 @@ struct RevueView: View {
             Button("") { if galerie { avancer(colonnes) } }.keyboardShortcut(.downArrow, modifiers: [])
             Button("") { if etat.pleinEcran { basculerPleinEcran() }; galerie = true }.keyboardShortcut("g", modifiers: [])
             Button("") { galerie = false }.keyboardShortcut("e", modifiers: [])
-            Button("") { if galerie { galerie = false } }.keyboardShortcut(.return, modifiers: [])
+            Button("") { if galerie { galerie = false } else { accepterProposition() } }.keyboardShortcut(.return, modifiers: [])
             Button("") { if galerie { choix = Set(photos.map(\.id)) } }.keyboardShortcut("a", modifiers: .command).disabled(saisieActive)
             Button("") {
                 if etat.pleinEcran { basculerPleinEcran() } else if !galerie { galerie = true } else { choix = [] }
             }.keyboardShortcut(.escape, modifiers: [])
             Button("") { basculerPleinEcran() }.keyboardShortcut("p", modifiers: [])
-            ForEach(classes) { c in
-                Button("") { classer(c.cle) }.keyboardShortcut(KeyEquivalent(c.touche), modifiers: [])
+            ForEach(rangements.filter { $0.touche != nil }) { r in
+                Button("") { ranger(r.cle) }.keyboardShortcut(KeyEquivalent(r.touche!), modifiers: [])
             }
-            Button("") { basculerChute() }.keyboardShortcut("x", modifiers: [])
-            Button("") { basculer("meilleure") }.keyboardShortcut("m", modifiers: [])
-            Button("") { basculer("reseaux") }.keyboardShortcut("r", modifiers: [])
+            Button("") { ouvrirNouvelleCategorie() }.keyboardShortcut("n", modifiers: [])
             Button("") { supprimer() }.keyboardShortcut(.delete, modifiers: [])
             Button("") { if suppressionPermise, let f = courante, let d = duoSol(f) { supprimerDuo(d) } }
                 .keyboardShortcut(.delete, modifiers: .shift)
@@ -1192,6 +1381,6 @@ struct RevueView: View {
             Button("") { coupleSuivant(-1) }.keyboardShortcut("j", modifiers: .shift)
         }
         .opacity(0)
-        .disabled(changerCode || saisieActive)
+        .disabled(changerCode || saisieActive || nouvelleCategorie)
     }
 }
