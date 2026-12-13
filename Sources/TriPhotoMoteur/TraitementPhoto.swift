@@ -218,3 +218,54 @@ enum TraitementPhoto {
         }
     }
 }
+
+// MARK: - Essai : ancienne et nouvelle copie côte à côte (HUGO 13/12/2026, « effet peinture »)
+
+public enum EssaiCopies {
+    /// Écrit « NOM-avant.jpg » (ancienne façon : réduction directe ImageIO, qualité 56) et « NOM-apres.jpg »
+    /// (nouvelle façon : Lanczos + accentuation douce, qualité `qualite`) pour chaque photo. Rend une ligne par photo.
+    public static func comparer(photos: [URL], sortie: URL, cote: Int, qualite: Int, cube: FichierCube?) -> [String] {
+        try? FileManager.default.createDirectory(at: sortie, withIntermediateDirectories: true)
+        var lignes: [String] = []
+        for u in photos {
+            let nom = u.deletingPathExtension().lastPathComponent
+            let avant = sortie.appendingPathComponent(nom + "-avant.jpg"), apres = sortie.appendingPathComponent(nom + "-apres.jpg")
+            let t0 = Date()
+            let ok1 = (try? ancienneCopie(de: u, vers: avant, cote: cote, cube: cube)) != nil
+            let t1 = Date()
+            let ok2 = (try? TraitementPhoto.fabriquerCopie(de: u, vers: apres, cote: cote, qualite: qualite, cube: cube,
+                                                         copyright: "", priseEXIF: nil)) != nil
+            let t2 = Date()
+            func ko(_ v: URL) -> Int { ((try? FileManager.default.attributesOfItem(atPath: v.path)[.size] as? Int) ?? 0) / 1024 }
+            lignes.append(String(format: "%@ : avant %d Ko %.0f ms%@ · après %d Ko %.0f ms%@", nom,
+                                 ko(avant), t1.timeIntervalSince(t0) * 1000, ok1 ? "" : " (ÉCHEC)",
+                                 ko(apres), t2.timeIntervalSince(t1) * 1000, ok2 ? "" : " (ÉCHEC)"))
+        }
+        return lignes
+    }
+
+    /// La copie telle qu'elle était faite jusqu'au 13/12/2026.
+    static func ancienneCopie(de url: URL, vers final: URL, cote: Int, cube: FichierCube?) throws {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary)
+        else { throw TraitementPhoto.Erreur.illisible(url.lastPathComponent) }
+        let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                     kCGImageSourceCreateThumbnailWithTransform: true,
+                                     kCGImageSourceThumbnailMaxPixelSize: cote]
+        guard let petite = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary)
+        else { throw TraitementPhoto.Erreur.illisible(url.lastPathComponent) }
+        var image = CIImage(cgImage: petite)
+        if let cube {
+            let filtre = CIFilter(name: "CIColorCubeWithColorSpace")!
+            filtre.setValue(cube.taille, forKey: "inputCubeDimension")
+            filtre.setValue(cube.valeurs.withUnsafeBufferPointer { Data(buffer: $0) }, forKey: "inputCubeData")
+            filtre.setValue(TraitementPhoto.srgb, forKey: "inputColorSpace")
+            filtre.setValue(image, forKey: kCIInputImageKey)
+            if let s = filtre.outputImage { image = s }
+        }
+        guard let rendu = TraitementPhoto.contexte.createCGImage(image, from: image.extent, format: .RGBA8, colorSpace: TraitementPhoto.srgb),
+              let dest = CGImageDestinationCreateWithURL(final as CFURL, UTType.jpeg.identifier as CFString, 1, nil)
+        else { throw TraitementPhoto.Erreur.ecriture(final.path) }
+        CGImageDestinationAddImage(dest, rendu, [kCGImageDestinationLossyCompressionQuality: 0.56] as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { throw TraitementPhoto.Erreur.ecriture(final.path) }
+    }
+}

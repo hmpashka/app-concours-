@@ -155,7 +155,18 @@ final class GalerieStand: NSObject, URLSessionDelegate, @unchecked Sendable {
             // Toujours absent : les autres dossiers sont quand même rafraîchis, et lui sera réessayé plus tard.
             var scanFait = nouveau
             var absents: [String] = []
+            let fm = FileManager.default
+            var enleves: [String] = []
             for nom in liste.sorted() {
+                // Dossier vidé puis enlevé du NAS par l'app (HUGO 13/12/2026) : on l'enlève aussi de la galerie.
+                // Seulement si le NAS répond (un NAS débranché ne doit jamais vider la galerie).
+                // (relu une seconde plus tard : un raté du partage SMB ne doit rien enlever)
+                let chemin = racine.appendingPathComponent(nom).path
+                if nom != racine.lastPathComponent, fm.fileExists(atPath: racine.path), !BoiteEnvoi.present(chemin),
+                   fm.fileExists(atPath: racine.path) {
+                    if try supprimerDansGalerie(nom) { enleves.append(nom) }
+                    continue
+                }
                 var lien = try lienMiseAJour(nom)
                 if lien == nil, !scanFait {
                     _ = try requete("/admin/app/dossier/scan", delai: 180)
@@ -183,6 +194,7 @@ final class GalerieStand: NSObject, URLSessionDelegate, @unchecked Sendable {
                 absentsDeSuite = 0
             }
             finir(ok: true, message: "Galerie rafraîchie (\(faits.isEmpty ? "rien à faire" : faits.joined(separator: ", "))) pour \(n) photo\(n > 1 ? "s" : "")"
+                  + (enleves.isEmpty ? "" : " ; dossier\(enleves.count > 1 ? "s" : "") vide\(enleves.count > 1 ? "s" : "") enlevé\(enleves.count > 1 ? "s" : "") : \(enleves.joined(separator: ", "))")
                   + (absents.isEmpty ? "" : " ; « \(absents.joined(separator: ", ")) » pas encore vu par la galerie, nouvel essai au prochain tour"))
         } catch {
             // on réessaiera dans une minute environ, avec tout ce qui restait
@@ -348,6 +360,44 @@ final class GalerieStand: NSObject, URLSessionDelegate, @unchecked Sendable {
 
     private static func pageCourante(_ page: String) -> Int? {
         premier(#"class="active"[^>]*>\s*<a[^>]*(?:\[|%5B)_page(?:\]|%5D)=(\d+)"#, page).flatMap(Int.init)
+    }
+
+    /// Enlève de la galerie du stand le dossier `nom` (déjà enlevé du NAS parce que vide). Formulaire de
+    /// suppression de l'admin (page « …/dossier/<n°>/delete », jeton anti-falsification, méthode DELETE).
+    /// Faux si la galerie ne le connaît pas (rien à faire).
+    private func supprimerDansGalerie(_ nom: String) throws -> Bool {
+        var numero: String?
+        try parcourirListe { _, page in
+            numero = try ligneDansPage(nom, page).flatMap { GalerieStand.premier(#"/admin/app/dossier/(\d+)/"#, $0) }
+            return numero == nil
+        }
+        guard let numero else { return false }
+        let chemin = "/admin/app/dossier/\(numero)/delete"
+        let (st, _, page) = try requete(chemin)
+        guard st < 400 else { throw GalerieStand.erreur("la galerie refuse d'enlever « \(nom) » (\(st))") }
+        var formulaire = ["_method": "DELETE"]
+        if let jeton = GalerieStand.premier(#"name="_sonata_csrf_token"\s+value="([^"]*)""#, page)
+            ?? GalerieStand.premier(#"value="([^"]*)"\s+name="_sonata_csrf_token""#, page) {
+            formulaire["_sonata_csrf_token"] = jeton
+        }
+        let (st2, _, _) = try requete(chemin, formulaire: formulaire)
+        guard st2 < 400 else { throw GalerieStand.erreur("la galerie refuse d'enlever « \(nom) » (\(st2))") }
+        return true
+    }
+
+    /// Contenu de la ligne de la liste qui correspond au dossier `nom`.
+    private func ligneDansPage(_ nom: String, _ page: String) throws -> String? {
+        let lignes = try NSRegularExpression(pattern: #"<tr[^>]*>(.*?)</tr>"#, options: [.dotMatchesLineSeparators])
+        let ns = page as NSString
+        let cherche = GalerieStand.comparable(nom)
+        for m in lignes.matches(in: page, range: NSRange(location: 0, length: ns.length)) {
+            let ligne = ns.substring(with: m.range(at: 1))
+            let cellules = GalerieStand.tous(#"<td[^>]*>(.*?)</td>"#, ligne).map {
+                GalerieStand.comparable(GalerieStand.texte($0.replacingOccurrences(of: #"<[^>]+>|\s+"#, with: " ", options: .regularExpression)))
+            }
+            if cellules.contains(where: { !$0.isEmpty && ($0 == cherche || $0.hasSuffix("/" + cherche)) }) { return ligne }
+        }
+        return nil
     }
 
     private func lienDansPage(_ nom: String, _ page: String) throws -> String? {

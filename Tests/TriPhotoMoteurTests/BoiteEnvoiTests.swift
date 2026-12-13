@@ -80,4 +80,22 @@ final class BoiteEnvoiTests: XCTestCase {
         _ = b.envoyer(duree: 5) { _, _ in }
         XCTAssertEqual(try String(contentsOf: c, encoding: .utf8), "nouvelle version")
     }
+
+    /// HUGO 13/12/2026 : un dossier vidé par l'app est enlevé du NAS (parents compris), jamais la racine,
+    /// jamais un dossier où il reste une photo ; les fichiers cachés du Mac ne comptent pas.
+    func testDossierVideEnleve() throws {
+        let b = BoiteEnvoi(serveur: nas, dossier: racine)
+        let a = try ecrire(b, "_À décider/04 Amateur/A.jpg")
+        let c = try ecrire(b, "05 Club/C.jpg")
+        let d = try ecrire(b, "05 Club/D.jpg")
+        _ = b.envoyer(duree: 10) { _, _ in }
+        try "x".write(to: nas.appendingPathComponent("_À décider/04 Amateur/.DS_Store"), atomically: true, encoding: .utf8)
+        XCTAssertTrue(b.retirer(a.path))
+        XCTAssertFalse(fm.fileExists(atPath: nas.appendingPathComponent("_À décider").path))
+        XCTAssertTrue(b.retirer(c.path))
+        XCTAssertTrue(fm.fileExists(atPath: nas.appendingPathComponent("05 Club").path))
+        XCTAssertTrue(b.retirer(d.path))
+        XCTAssertFalse(fm.fileExists(atPath: nas.appendingPathComponent("05 Club").path))
+        XCTAssertTrue(fm.fileExists(atPath: nas.path))
+    }
 }

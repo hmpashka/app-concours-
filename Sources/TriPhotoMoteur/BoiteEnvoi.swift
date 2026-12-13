@@ -105,10 +105,34 @@ public final class BoiteEnvoi: @unchecked Sendable {
         try? fm.removeItem(at: local(URL(fileURLWithPath: nas)))
         if nasPresent {
             guard fm.fileExists(atPath: nas) else { return false }
-            return (try? fm.removeItem(atPath: nas)) != nil
+            guard (try? fm.removeItem(atPath: nas)) != nil else { return false }
+            enleverSiVide(URL(fileURLWithPath: nas).deletingLastPathComponent())
+            return true
         }
         if !retraits.contains(nas) { retraits.append(nas); sauverRetraits() }
         return false
+    }
+
+    /// Dossiers vides enlevés du NAS (HUGO 13/12/2026 : « dès qu'un dossier est à zéro photo, on l'enlève de
+    /// partout »). Seulement les dossiers que l'app vient de vider (jamais un balayage de tout le NAS), jamais la
+    /// racine, et seulement s'il ne reste vraiment rien (les fichiers cachés du Mac, .DS_Store et ._*, ne comptent
+    /// pas ; un envoi en cours « .xxx.part » oui). Les parents vidés à leur tour partent aussi
+    /// (« _À décider/04 Amateur 2 » puis « _À décider »). La galerie du stand l'apprend au rafraîchissement suivant.
+    public func enleverDossierSiVide(_ dossier: URL) {
+        verrou.lock(); defer { verrou.unlock() }
+        enleverSiVide(dossier)
+    }
+
+    private func enleverSiVide(_ dossier: URL) {
+        var d = dossier.standardizedFileURL
+        let racineNAS = serveur.pathComponents
+        while d.pathComponents.count > racineNAS.count, Array(d.pathComponents.prefix(racineNAS.count)) == racineNAS {
+            guard nasPresent, let contenu = try? fm.contentsOfDirectory(atPath: d.path) else { return }
+            let reste = contenu.filter { !($0 == ".DS_Store" || $0.hasPrefix("._")) }
+            guard reste.isEmpty, (try? fm.removeItem(at: d)) != nil else { return }
+            JournalTechnique.partage.noter("NAS", "dossier vide enlevé : \(d.pathComponents.dropFirst(racineNAS.count).joined(separator: "/"))")
+            d = d.deletingLastPathComponent()
+        }
     }
 
     /// Déplace une copie qui attend encore dans la boîte vers sa nouvelle place (`vers` = chemin NAS).
@@ -146,6 +170,7 @@ public final class BoiteEnvoi: @unchecked Sendable {
         for n in aRetirer where fm.fileExists(atPath: n) {
             if (try? fm.removeItem(atPath: n)) != nil { dossiersRetires.append(URL(fileURLWithPath: n).deletingLastPathComponent()) }
         }
+        for d in Set(dossiersRetires) { enleverSiVide(d) }
         if !aRetirer.isEmpty { retraits.removeAll(); sauverRetraits() }
         verrou.unlock()
         for d in Set(dossiersRetires) { faite(d, false) }

@@ -107,6 +107,7 @@ extension Moteur {
                     message = "\(f.nom) : mise de côté impossible (\(error.localizedDescription))"
                     return
                 }
+                boite?.enleverDossierSiVide(URL(fileURLWithPath: ancienne).deletingLastPathComponent())
                 galerie?.copieFaite(dans: URL(fileURLWithPath: ancienne).deletingLastPathComponent(), nouveau: false)
                 f.copie = cible.path
             }
@@ -135,8 +136,11 @@ extension Moteur {
                     let neuf = !fm.fileExists(atPath: dossier.path)
                     let cible = dossier.appendingPathComponent(URL(fileURLWithPath: f.copie).lastPathComponent)
                     try? fm.createDirectory(at: dossier, withIntermediateDirectories: true)
+                    let avant = URL(fileURLWithPath: f.copie).deletingLastPathComponent()
                     if !fm.fileExists(atPath: cible.path), (try? fm.moveItem(atPath: f.copie, toPath: cible.path)) != nil {
                         f.copie = cible.path
+                        self.boite?.enleverDossierSiVide(avant)       // « _À décider/… » vidé : enlevé partout
+                        self.galerie?.copieFaite(dans: avant, nouveau: false)
                         self.galerie?.copieFaite(dans: dossier, nouveau: neuf)
                     }
                 }

@@ -21,6 +21,9 @@ struct MemoireView: View {
     @State private var gros = 0                           // exemples trop gros (photos entières au lieu de vignettes)
     @State private var reglage = ReglageCategorie()       // action sur le concours, détection, jauge (HUGO 28/11)
     @State private var nouvelleSupprime = false
+    @State private var toucheCategorie = ""                // raccourci de la Revue (HUGO 13/12/2026)
+    @State private var nouvelleTouche = ""
+    @State private var erreurTouche = ""
 
     private var memoire: Memoire { etat.memoire }
 
@@ -109,6 +112,11 @@ struct MemoireView: View {
             }
             if creer {
                 TextField("Nom de la catégorie", text: $nouvelle).textFieldStyle(.roundedBorder).onSubmit(creerCategorie)
+                HStack(spacing: 6) {
+                    Text("Touche en Revue (facultatif)").font(.system(size: 12))
+                    TextField("—", text: $nouvelleTouche).textFieldStyle(.roundedBorder).frame(width: 40)
+                        .onChange(of: nouvelleTouche) { t in if t.count > 1 { nouvelleTouche = String(t.suffix(1)) } }
+                }
                 Picker("Sur le concours", selection: $nouvelleSupprime) {
                     Text("Garder la photo").tag(false)
                     Text("Supprimer du concours").tag(true)
@@ -157,10 +165,24 @@ struct MemoireView: View {
         }
     }
 
+    /// Touche tapée dans le réglage de la catégorie : enregistrée tout de suite (refusée si la Revue s'en sert).
+    private func enregistrerTouche(_ t: String) {
+        let actuelle = (memoire.touche(choisie) ?? "").uppercased()
+        guard t != actuelle else { return }
+        if let e = memoire.changerTouche(choisie, en: t) {
+            erreurTouche = e
+            toucheCategorie = actuelle
+        } else {
+            erreurTouche = ""
+        }
+    }
+
     private func creerCategorie() {
         if let c = memoire.creerCategorie(nouvelle) {
             let s = nouvelleSupprime
             memoire.changerReglage(c) { $0.supprimer = s }
+            if let e = memoire.changerTouche(c, en: nouvelleTouche) { message = "Catégorie créée sans touche : \(e)" }
+            nouvelleTouche = ""
             choisie = c
             lireReglage()
         }
@@ -304,7 +326,8 @@ struct MemoireView: View {
         let m = memoire, cle = choisie
         DispatchQueue.global(qos: .userInitiated).async {
             let r = m.reglage(cle)
-            DispatchQueue.main.async { if cle == choisie { reglage = r } }
+            let t = m.touche(cle) ?? ""
+            DispatchQueue.main.async { if cle == choisie { reglage = r; toucheCategorie = t.uppercased(); erreurTouche = "" } }
         }
     }
 
@@ -317,6 +340,20 @@ struct MemoireView: View {
     private var carteReglage: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Catégorie « \(Memoire.nom(de: choisie)) »").font(.system(size: 14, weight: .semibold))
+            HStack(spacing: 6) {
+                Text("Touche en Revue").font(.system(size: 12))
+                TextField("—", text: $toucheCategorie).textFieldStyle(.roundedBorder).frame(width: 40)
+                    .onChange(of: toucheCategorie) { t in
+                        let u = String(t.suffix(1)).uppercased()
+                        if u != t { toucheCategorie = u; return }
+                        enregistrerTouche(u)
+                    }
+                Button("Aucune") { toucheCategorie = "" }.buttonStyle(BoutonStyle())
+            }
+            Text(erreurTouche.isEmpty
+                 ? "Facultatif. En Revue, cette touche range la photo (ou toutes les photos choisies) dans cette catégorie. Partagé avec les autres Mac."
+                 : erreurTouche)
+                .font(.system(size: 11)).foregroundStyle(erreurTouche.isEmpty ? Theme.texteTresDiscret : Theme.erreur)
             Picker("Sur le concours", selection: Binding(get: { reglage.supprimer }, set: { v in changer { $0.supprimer = v } })) {
                 Text("Garder la photo").tag(false)
                 Text("Supprimer du concours").tag(true)
