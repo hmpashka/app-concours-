@@ -91,7 +91,7 @@ struct RevueView: View {
     }
     /// Les classes « scène » de base sous la photo, avec leur touche actuelle (réglable dans l'onglet Mémoire).
     private var classes: [Classe] {
-        rangements.filter { $0.scene && Memoire.base.contains { b in b.0 == $0.cle } }.map {
+        rangements.filter { r in r.scene && Memoire.base.contains { b in b.0 == r.cle } }.map {
             Classe(cle: $0.cle, nom: $0.cle == "code" ? "Code" : $0.nom, touche: $0.touche ?? " ")
         }
     }
