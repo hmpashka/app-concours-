@@ -143,6 +143,21 @@ if let dossier = option("--codes") {
     exit(0)
 }
 
+// --comparer-copies dossier sortie [--cube f.cube] [--max N] [--qualite 72] : ancienne et nouvelle copie du NAS
+if let dossier = option("--comparer-copies") {
+    guard let sortie = args.first else { quitter("Usage : essai-moteur --comparer-copies dossier sortie [--cube f.cube] [--max N] [--qualite 72]") }
+    let cube = option("--cube").flatMap { try? FichierCube(fichier: URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath)) }
+    let maxi = option("--max").flatMap(Int.init) ?? 12
+    let qualite = option("--qualite").flatMap(Int.init) ?? 72
+    let d = URL(fileURLWithPath: (dossier as NSString).expandingTildeInPath)
+    let photos = ((try? FileManager.default.contentsOfDirectory(at: d, includingPropertiesForKeys: nil)) ?? [])
+        .filter { ["jpg", "jpeg"].contains($0.pathExtension.lowercased()) && !$0.lastPathComponent.hasPrefix(".") }
+        .sorted { $0.lastPathComponent < $1.lastPathComponent }.prefix(maxi)
+    for l in EssaiCopies.comparer(photos: Array(photos), sortie: URL(fileURLWithPath: (sortie as NSString).expandingTildeInPath),
+                                  cote: 1500, qualite: qualite, cube: cube) { print(l) }
+    exit(0)
+}
+
 // --copie-galerie photo.jpg sortie.jpg [--cube f.cube] : une copie de galerie (numéro incrusté) pour la regarder.
 if let photo = option("--copie-galerie") {
     guard let sortie = args.first else { quitter("Usage : essai-moteur --copie-galerie photo.jpg sortie.jpg [--cube f.cube]") }
