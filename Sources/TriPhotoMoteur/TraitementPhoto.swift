@@ -86,21 +86,48 @@ enum TraitementPhoto {
     static let contexte = CIContext(options: [.cacheIntermediates: false, .priorityRequestLow: true])
     static let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
 
+    /// Réduction propre de la photo à `cote` px (côté le plus long), orientation appliquée.
+    ///
+    /// HUGO 13/12/2026 : « les photos sont trop dégradées, la compression fait un effet peinture ». Avant, l'image
+    /// était décodée directement à la taille finale par ImageIO (réduction rapide mais molle, détails écrasés), puis
+    /// compressée à 56 % par l'encodeur d'Apple, plus dur que celui de la v00 à réglage égal : aplats, crinières
+    /// et robes « peintes ». Maintenant : décodage à 2 × la taille (toujours réduit dès le décodage JPEG, donc
+    /// léger), réduction Lanczos sur la carte graphique, puis une accentuation douce qui rend le piqué perdu par la
+    /// réduction. Coût à mesurer sur le Mac (essai-moteur) : quelques dizaines de ms de plus par photo attendues.
+    static func reduire(_ src: CGImageSource, cote: Int) -> CIImage? {
+        let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                     kCGImageSourceCreateThumbnailWithTransform: true,
+                                     kCGImageSourceThumbnailMaxPixelSize: cote * 2,
+                                     kCGImageSourceShouldCacheImmediately: false]
+        guard let grande = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
+        var image = CIImage(cgImage: grande)
+        let cotePlusLong = max(grande.width, grande.height)
+        guard cotePlusLong > cote else { return image }          // photo déjà plus petite : on n'agrandit jamais
+        let echelle = Double(cote) / Double(cotePlusLong)
+        if let f = CIFilter(name: "CILanczosScaleTransform") {
+            f.setValue(image.clampedToExtent(), forKey: kCIInputImageKey)
+            f.setValue(echelle, forKey: kCIInputScaleKey)
+            f.setValue(1.0, forKey: kCIInputAspectRatioKey)
+            if let s = f.outputImage { image = s }
+        }
+        // taille exacte (pixels entiers), sans bord flou
+        let largeur = (Double(grande.width) * echelle).rounded(), hauteur = (Double(grande.height) * echelle).rounded()
+        if let f = CIFilter(name: "CIUnsharpMask") {             // accentuation douce, comme « écran » de Lightroom
+            f.setValue(image, forKey: kCIInputImageKey)
+            f.setValue(0.8, forKey: kCIInputRadiusKey)
+            f.setValue(0.35, forKey: kCIInputIntensityKey)
+            if let s = f.outputImage { image = s }
+        }
+        return image.cropped(to: CGRect(x: 0, y: 0, width: largeur, height: hauteur))
+    }
+
     /// Copie pour le serveur local : redressée, côté le plus long = cote, .cube appliqué, sRGB, JPEG qualité %.
     /// Métadonnées gardées : Copyright (le code) et date de prise de vue. L'original n'est pas touché.
     static func fabriquerCopie(de url: URL, vers final: URL, cote: Int, qualite: Int, cube: FichierCube?,
                                copyright: String, priseEXIF: String?) throws {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary)
         else { throw Erreur.illisible(url.lastPathComponent) }
-        // Décodage directement à la bonne taille, orientation appliquée.
-        let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
-                                     kCGImageSourceCreateThumbnailWithTransform: true,
-                                     kCGImageSourceThumbnailMaxPixelSize: cote,
-                                     kCGImageSourceShouldCacheImmediately: false]
-        guard let petite = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary)
-        else { throw Erreur.illisible(url.lastPathComponent) }
-
-        var image = CIImage(cgImage: petite)
+        guard var image = reduire(src, cote: cote) else { throw Erreur.illisible(url.lastPathComponent) }
         if let cube {
             let filtre = CIFilter(name: "CIColorCubeWithColorSpace")!
             filtre.setValue(cube.taille, forKey: "inputCubeDimension")

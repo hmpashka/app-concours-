@@ -291,6 +291,9 @@ public final class Moteur: ObservableObject {
     var dernierEnvoiNAS = Date.distantPast
     var copiesNASEnAttente = 0
     var erreurNAS = ""
+    /// Envois vers le NAS ratés d'affilée : une erreur n'est montrée qu'à la 2e de suite (un raté isolé du partage
+    /// SMB repart tout seul au tour suivant, HUGO 13/12/2026).
+    var echecsEnvoiNAS = 0
     /// Galerie en ligne : gardée après « Arrêter le tri » (les envois de nuit continuent tant que l'app est ouverte).
     var enLigne: GalerieEnLigne?
     var dernierEnLigne = Date.distantPast
@@ -430,12 +433,13 @@ public final class Moteur: ObservableObject {
         envoiNAS.async { [weak self] in
             let r = b.envoyer(duree: cadence.duree) { dossier, neuf in self?.file.async { self?.galerie?.copieFaite(dans: dossier, nouveau: neuf) } }
             let reste = b.nombreEnAttente
-            let absent = !b.nasPresent
+            let absent = b.absentDurablement
             self?.file.async {
                 guard let self else { return }
                 self.envoiNASEnCours = false
                 self.copiesNASEnAttente = reste
-                self.erreurNAS = r.erreur ?? (absent && reste > 0
+                self.echecsEnvoiNAS = r.erreur == nil ? 0 : self.echecsEnvoiNAS + 1
+                self.erreurNAS = (self.echecsEnvoiNAS >= 2 ? r.erreur : nil) ?? (absent && reste > 0
                     ? "NAS du stand absent : \(reste) copie\(reste > 1 ? "s" : "") attend\(reste > 1 ? "ent" : "") sur le Mac, envoi à son retour." : "")
             }
         }

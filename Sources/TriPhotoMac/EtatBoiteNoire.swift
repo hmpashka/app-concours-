@@ -487,10 +487,11 @@ extension Etat {
             if t - d.double(forKey: "derniereRemorqueVue") > 600 { d.set(t, forKey: "derniereRemorqueVue") }
             return u
         }
-        // UDM pas (encore) reconnu : on garde la remorque vue dans les 12 dernières heures, pour ne pas ranger les
-        // mêmes commandes sous deux noms (la cause du « tout compté en double » du 06/12/2026).
+        // UDM pas (encore) reconnu : on garde la remorque (l'UDM) vue dans les 3 derniers jours (un week-end de
+        // concours), pour ne pas ranger les mêmes commandes sous deux noms (« tout compté en double » du 06/12/2026,
+        // nom du Mac au lieu de celui de l'UDM Pro le 13/12/2026).
         if let u = d.string(forKey: "derniereRemorque"), !u.isEmpty,
-           Date().timeIntervalSince1970 - d.double(forKey: "derniereRemorqueVue") < 12 * 3600 { return u }
+           Date().timeIntervalSince1970 - d.double(forKey: "derniereRemorqueVue") < 72 * 3600 { return u }
         return Host.current().localizedName ?? "Mac"
     }
 

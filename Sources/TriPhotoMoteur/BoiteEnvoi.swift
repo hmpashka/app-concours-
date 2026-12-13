@@ -37,6 +37,27 @@ public final class BoiteEnvoi: @unchecked Sendable {
 
     public var nasPresent: Bool { fm.fileExists(atPath: serveur.path) }
 
+    /// Le dossier du NAS répond-il ? Un partage SMB peut rater une lecture (reconnexion, veille) alors que tout va
+    /// bien : on redemande une fois une seconde plus tard avant de répondre non (HUGO 13/12/2026, fausses alertes).
+    public static func present(_ chemin: String) -> Bool {
+        if FileManager.default.fileExists(atPath: chemin) { return true }
+        Thread.sleep(forTimeInterval: 1)
+        return FileManager.default.fileExists(atPath: chemin)
+    }
+
+    /// Depuis quand le NAS ne répond plus (nil : il répond). Mis à jour à chaque envoi.
+    private var absentDepuis: Date?
+    /// Vrai seulement si le NAS ne répond plus depuis au moins 30 s : un petit trou ne donne plus d'alerte.
+    public var absentDurablement: Bool {
+        verrou.lock(); defer { verrou.unlock() }
+        return absentDepuis.map { Date().timeIntervalSince($0) >= 30 } ?? false
+    }
+
+    private func noterPresence(_ oui: Bool) {
+        verrou.lock(); defer { verrou.unlock() }
+        if oui { absentDepuis = nil } else if absentDepuis == nil { absentDepuis = Date() }
+    }
+
     /// Emplacement dans la boîte d'une copie destinée à `nas` (même chemin sous la racine du NAS).
     public func local(_ nas: URL) -> URL {
         let n = nas.standardizedFileURL.pathComponents
@@ -114,7 +135,9 @@ public final class BoiteEnvoi: @unchecked Sendable {
     /// Pousse la boîte vers le NAS, au plus `duree` secondes (le reste au tour suivant).
     /// `faite(dossier du NAS, dossier neuf)` : appelée pour chaque dossier du NAS qui a changé.
     public func envoyer(duree: TimeInterval, faite: (URL, Bool) -> Void) -> (envoyees: Int, erreur: String?) {
-        guard nasPresent else { return (0, nil) }
+        let present = BoiteEnvoi.present(serveur.path)
+        noterPresence(present)
+        guard present else { return (0, nil) }
         let debut = Date()
         // 1. Retraits notés pendant l'absence du NAS
         verrou.lock()

@@ -69,6 +69,8 @@ final class GalerieStand: NSObject, URLSessionDelegate, @unchecked Sendable {
     private var nouveauDossier = false
     private var dossiers: Set<String> = []
     private var enCours = false
+    /// Tours de suite où un dossier du NAS n'a pas été retrouvé dans la galerie.
+    private var absentsDeSuite = 0
     private var certificatRefuse = false
     private var _etat = EtatGalerie()
     private lazy var session: URLSession = {
@@ -147,15 +149,41 @@ final class GalerieStand: NSObject, URLSessionDelegate, @unchecked Sendable {
                 _ = try requete("/admin/app/dossier/scan", delai: 180)
                 faits.append("nouveaux dossiers")
             }
+            // Un dossier pas (encore) dans la liste de la galerie (HUGO 13/12/2026 : « on perd un dossier alors qu'il
+            // est bien présent ») : créé sur le NAS sans que la galerie l'ait cherché, ou sur une autre page de la
+            // liste. On demande à la galerie de chercher les nouveaux dossiers, une fois, puis on relit la liste.
+            // Toujours absent : les autres dossiers sont quand même rafraîchis, et lui sera réessayé plus tard.
+            var scanFait = nouveau
+            var absents: [String] = []
             for nom in liste.sorted() {
-                guard let lien = try lienMiseAJour(nom) else {
-                    throw GalerieStand.erreur("dossier « \(nom) » introuvable dans la galerie")
+                var lien = try lienMiseAJour(nom)
+                if lien == nil, !scanFait {
+                    _ = try requete("/admin/app/dossier/scan", delai: 180)
+                    scanFait = true
+                    lien = try lienMiseAJour(nom)
                 }
+                guard let lien else { absents.append(nom); continue }
                 let (st, _, _) = try requete(lien, delai: 180)
                 if st >= 400 { throw GalerieStand.erreur("la galerie répond \(st) pour « \(nom) »") }
                 faits.append(nom)
             }
-            finir(ok: true, message: "Galerie rafraîchie (\(faits.isEmpty ? "rien à faire" : faits.joined(separator: ", "))) pour \(n) photo\(n > 1 ? "s" : "")")
+            if !absents.isEmpty {
+                verrou.lock()
+                dossiers.formUnion(absents)
+                if enAttente == 0 { premiere = Date() }
+                enAttente += 1
+                derniere = Date()
+                verrou.unlock()
+                absentsDeSuite += 1
+                // seulement si ça dure (3 tours de suite) : sinon ce n'est qu'un dossier que la galerie découvre
+                if absentsDeSuite >= 3 {
+                    throw GalerieStand.erreur("dossier « \(absents.joined(separator: ", ")) » toujours pas vu par la galerie (il est bien sur le NAS) : « Chercher les nouveaux dossiers » dans l'admin de la galerie")
+                }
+            } else {
+                absentsDeSuite = 0
+            }
+            finir(ok: true, message: "Galerie rafraîchie (\(faits.isEmpty ? "rien à faire" : faits.joined(separator: ", "))) pour \(n) photo\(n > 1 ? "s" : "")"
+                  + (absents.isEmpty ? "" : " ; « \(absents.joined(separator: ", ")) » pas encore vu par la galerie, nouvel essai au prochain tour"))
         } catch {
             // on réessaiera dans une minute environ, avec tout ce qui restait
             verrou.lock()
@@ -291,6 +319,33 @@ final class GalerieStand: NSObject, URLSessionDelegate, @unchecked Sendable {
         }
     }
 
+    /// Texte d'une cellule HTML : « d&#039;Honneur » → « d'Honneur », « &amp; » → « & » (un nom d'épreuve avec une
+    /// apostrophe ou un « & » n'était jamais retrouvé dans la liste de la galerie).
+    static func texte(_ html: String) -> String {
+        var t = html
+        for (a, b) in [("&#039;", "'"), ("&#39;", "'"), ("&apos;", "'"), ("&quot;", "\""), ("&lt;", "<"), ("&gt;", ">"),
+                       ("&nbsp;", " "), ("&amp;", "&")] { t = t.replacingOccurrences(of: a, with: b) }
+        // autres entités numériques (&#233; &#xE9;)
+        while let r = t.range(of: #"&#(x?)([0-9A-Fa-f]+);"#, options: .regularExpression) {
+            let code = String(String(t[r]).dropFirst(2).dropLast())
+            let hexa = code.hasPrefix("x") || code.hasPrefix("X")
+            let v: UInt32? = hexa ? UInt32(String(code.dropFirst()), radix: 16) : UInt32(code, radix: 10)
+            var remplace = ""
+            if let v, let u = Unicode.Scalar(v) { remplace = String(Character(u)) }
+            t.replaceSubrange(r, with: remplace)
+        }
+        return t
+    }
+
+    /// Nom comparable : accents en forme composée, espaces multiples réduits, sans « / » au bout, sans casse.
+    static func comparable(_ s: String) -> String {
+        var t = s.precomposedStringWithCanonicalMapping
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+        while t.hasSuffix("/") { t.removeLast() }
+        return t.lowercased()
+    }
+
     private static func pageCourante(_ page: String) -> Int? {
         premier(#"class="active"[^>]*>\s*<a[^>]*(?:\[|%5B)_page(?:\]|%5D)=(\d+)"#, page).flatMap(Int.init)
     }
@@ -302,10 +357,14 @@ final class GalerieStand: NSObject, URLSessionDelegate, @unchecked Sendable {
             let ligne = ns.substring(with: m.range(at: 1))
             guard let lien = GalerieStand.premier(#"href="([^"]*/admin/app/dossier/update\?[^"]*)""#, ligne) else { continue }
             let cellules = GalerieStand.tous(#"<td[^>]*>(.*?)</td>"#, ligne).map {
-                $0.replacingOccurrences(of: #"<[^>]+>|\s+"#, with: " ", options: .regularExpression)
+                GalerieStand.texte($0.replacingOccurrences(of: #"<[^>]+>|\s+"#, with: " ", options: .regularExpression))
                     .trimmingCharacters(in: .whitespaces)
             }
-            if cellules.contains(where: { !$0.isEmpty && ($0 == nom || $0.hasSuffix("/" + nom) || $0.hasSuffix("/" + nom + "/")) }) {
+            let cherche = GalerieStand.comparable(nom)
+            if cellules.contains(where: { c in
+                let c = GalerieStand.comparable(c)
+                return !c.isEmpty && (c == cherche || c.hasSuffix("/" + cherche))
+            }) {
                 return lien.replacingOccurrences(of: "&amp;", with: "&")
             }
         }

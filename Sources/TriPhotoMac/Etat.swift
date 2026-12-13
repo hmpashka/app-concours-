@@ -188,14 +188,33 @@ final class Etat: ObservableObject {
         verifierNAS()
     }
 
+    /// Vérifications ratées d'affilée (HUGO 13/12/2026 : « on perd un dossier sur le serveur local alors qu'il est
+    /// bien présent ») : un partage SMB peut ne pas répondre une seconde (veille, reconnexion, Wi-Fi). Le NAS n'est
+    /// déclaré absent qu'après 3 vérifications ratées de suite (≈ 30 s) ; il revient dès la première réussie.
+    private var echecsNAS = 0
+    private var verificationNASEnCours = false
+
     func verifierNAS() {
         let chemin = reglages.dossierServeurLocal
-        guard !chemin.isEmpty else { nasPresent = nil; return }
+        guard !chemin.isEmpty else { nasPresent = nil; echecsNAS = 0; return }
+        // un NAS qui ne répond plus peut bloquer la vérification : jamais deux à la fois
+        guard !verificationNASEnCours else { return }
+        verificationNASEnCours = true
         Etat.fileNAS.async {
-            let oui = FileManager.default.fileExists(atPath: chemin)
+            let oui = BoiteEnvoi.present(chemin)
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.reglages.dossierServeurLocal == chemin, self.nasPresent != oui else { return }
-                self.nasPresent = oui
+                guard let self else { return }
+                self.verificationNASEnCours = false
+                guard self.reglages.dossierServeurLocal == chemin else { return }
+                if oui {
+                    if self.echecsNAS >= 3 { JournalTechnique.partage.noter("NAS", "de retour") }
+                    self.echecsNAS = 0
+                } else {
+                    self.echecsNAS += 1
+                    if self.echecsNAS == 1 { JournalTechnique.partage.noter("NAS", "pas de réponse (1 fois, on revérifie)") }
+                    if self.echecsNAS < 3, self.nasPresent != nil { return }
+                }
+                if self.nasPresent != oui { self.nasPresent = oui }
             }
         }
     }

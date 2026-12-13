@@ -726,13 +726,7 @@ extension TraitementPhoto {
                                       numero: String?, copyright: String, auteur: String) throws {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary)
         else { throw Erreur.illisible(url.lastPathComponent) }
-        let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
-                                     kCGImageSourceCreateThumbnailWithTransform: true,
-                                     kCGImageSourceThumbnailMaxPixelSize: cote,
-                                     kCGImageSourceShouldCacheImmediately: false]
-        guard let petite = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary)
-        else { throw Erreur.illisible(url.lastPathComponent) }
-        var image = CIImage(cgImage: petite)
+        guard var image = reduire(src, cote: cote) else { throw Erreur.illisible(url.lastPathComponent) }
         if let cube {
             let filtre = CIFilter(name: "CIColorCubeWithColorSpace")!
             filtre.setValue(cube.taille, forKey: "inputCubeDimension")

@@ -19,7 +19,11 @@ final class StandsUniFi: ObservableObject {
         }
     }
     /// Le routeur du réseau actuel (nil : pas de réseau).
-    @Published private(set) var routeur: RouteurVu?
+    @Published private(set) var routeur: RouteurVu? {
+        // la boîte noire range tout de suite sous le nom de l'UDM reconnu (HUGO 13/12/2026 : nom des remorques
+        // = nom de l'UDM Pro), au lieu d'attendre le prochain instantané (5 min) sous le nom du Mac
+        didSet { if oldValue?.mac != routeur?.mac { Task { @MainActor in Etat.courant?.reglerBoiteNoire() } } }
+    }
     /// Routeur inconnu qui est bien une console UniFi : à proposer (bandeau).
     @Published private(set) var nouvelUDM: RouteurVu?
     /// Routeurs qui ne sont pas des UDM du stand (« Ce n'est pas un UDM du stand »), ou remis à plus tard.

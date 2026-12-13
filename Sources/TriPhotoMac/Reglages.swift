@@ -113,11 +113,15 @@ struct ReglagesConcours: Codable, Equatable {
     // 3. Copies compressées
     var cubeServeur = ""
     var coteServeur = 1500
-    var qualiteServeur = 56
+    /// 72 % depuis le 13/12/2026 (HUGO : « effet peinture » à 56 %, l'encodeur JPEG d'Apple étant plus dur que
+    /// celui de la v00 au même chiffre). Réglable dans Réglages › 3.
+    var qualiteServeur = 72
     var cubeGalerieIdentique = true
     var cubeGalerie = ""
     var coteGalerie = 1200
-    var qualiteGalerie = 56
+    var qualiteGalerie = 72
+    /// Les anciens réglages restés à 56 % (l'ancienne valeur par défaut) passent une fois à 72 %.
+    var qualiteRevue1312 = true
     var numeroIncruste = true
 
     // 4. Lightroom et dossier tampon
@@ -241,6 +245,12 @@ struct ReglagesConcours: Codable, Equatable {
         cubeGalerie = lire(.cubeGalerie, cubeGalerie)
         coteGalerie = lire(.coteGalerie, coteGalerie)
         qualiteGalerie = lire(.qualiteGalerie, qualiteGalerie)
+        qualiteRevue1312 = lire(.qualiteRevue1312, false)
+        if !qualiteRevue1312 {
+            if qualiteServeur == 56 { qualiteServeur = 72 }
+            if qualiteGalerie == 56 { qualiteGalerie = 72 }
+            qualiteRevue1312 = true
+        }
         numeroIncruste = lire(.numeroIncruste, numeroIncruste)
         tamponActif = lire(.tamponActif, tamponActif)
         tailleLot = lire(.tailleLot, tailleLot)
